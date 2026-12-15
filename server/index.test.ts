@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { request, type IncomingHttpHeaders } from 'node:http'
+import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp, type App } from './index.mjs'
@@ -35,6 +36,9 @@ function profile(id: string, name = id, extra: Record<string, unknown> = {}) {
   return {
     id,
     name,
+    thickness: 90,
+    width: 45,
+    species: 'Pine MGP10',
     stocks: [{ id: `stock_${id}`, name: '2.4 m pine', length: 2400, price: 9.9, qty: null }],
     createdAt: 1,
     updatedAt: 2,
@@ -102,11 +106,11 @@ describe('health', () => {
     const response = await fetch(`${base}/api/health`)
     expect(response.status).toBe(200)
     expect(response.headers.get('cache-control')).toBe('no-store')
-    expect(await json(response)).toEqual({ available: true, projects: 0, stockProfiles: 0 })
+    expect(await json(response)).toEqual({ available: true, projects: 0, timberProfiles: 0 })
   })
 })
 
-describe('projects and stock profiles', () => {
+describe('projects and timber profiles', () => {
   it('creates with If-None-Match and refuses to create twice', async () => {
     const created = await put('/api/projects/p1', project('p1', 'Site A'), { 'If-None-Match': '*' })
     expect(created.status).toBe(201)
@@ -140,7 +144,7 @@ describe('projects and stock profiles', () => {
 
   it('lists records, singly and together', async () => {
     await put('/api/projects/p2', project('p2', 'Site B', { createdAt: 0 }))
-    await put('/api/stock-profiles/l1', profile('l1', 'Pine'), { 'If-None-Match': '*' })
+    await put('/api/timber-profiles/l1', profile('l1', 'Pine'), { 'If-None-Match': '*' })
 
     const projects = await json(await fetch(`${base}/api/projects`))
     // Ordered by creation, so the oldest comes first.
@@ -148,8 +152,38 @@ describe('projects and stock profiles', () => {
 
     const state = await json(await fetch(`${base}/api/state`))
     expect(state.projects).toHaveLength(2)
-    expect(state.stockProfiles).toMatchObject([{ id: 'l1', name: 'Pine', revision: 1 }])
-    expect(await json(await fetch(`${base}/api/stock-profiles/l1`))).toMatchObject({ id: 'l1', revision: 1 })
+    expect(state.timberProfiles).toMatchObject([{ id: 'l1', name: 'Pine', revision: 1 }])
+    expect(await json(await fetch(`${base}/api/timber-profiles/l1`))).toMatchObject({ id: 'l1', revision: 1 })
+  })
+
+  it('keeps a profile’s size, species and stock rows, and defaults a missing size', async () => {
+    const sized = await put('/api/timber-profiles/size1', profile('size1', 'Joists'), {
+      'If-None-Match': '*',
+    })
+    expect(await json(sized)).toEqual({
+      ...profile('size1', 'Joists'),
+      revision: 1,
+    })
+
+    // A record from before profiles had a size is accepted with no size. It
+    // is a stock list, so its rows are kept.
+    const unsized = await put(
+      '/api/timber-profiles/old1',
+      { id: 'old1', name: 'Old list', stocks: profile('old1').stocks },
+      { 'If-None-Match': '*' },
+    )
+    expect(unsized.status).toBe(201)
+    expect(await json(unsized)).toEqual({
+      id: 'old1',
+      name: 'Old list',
+      thickness: 0,
+      width: 0,
+      species: '',
+      stocks: profile('old1').stocks,
+      createdAt: expect.any(Number),
+      updatedAt: expect.any(Number),
+      revision: 1,
+    })
   })
 
   it('is idempotent on delete', async () => {
@@ -173,7 +207,7 @@ describe('projects and stock profiles', () => {
     expect(over.status).toBe(409)
     expect((await json(over)).error).toBe('limit-reached')
     // Other kinds are counted separately.
-    expect((await put('/api/stock-profiles/l2', profile('l2'))).status).toBe(201)
+    expect((await put('/api/timber-profiles/l2', profile('l2'))).status).toBe(201)
   })
 })
 
@@ -187,8 +221,16 @@ describe('validation', () => {
       ['/api/projects/x', { ...project('other'), name: 'x' }, {}, 'does not match the URL'],
       ['/api/projects/x', { ...project('x'), name: '   ' }, {}, 'A name of'],
       ['/api/projects/x', { ...project('x'), name: 'n'.repeat(81) }, {}, 'A name of'],
-      ['/api/stock-profiles/x', { name: 'x', stocks: 'nope' }, {}, 'stocks array'],
-      ['/api/stock-profiles/x', { name: 'x', stocks: [{ id: 's', name: '', length: 1, price: 'free', qty: null }] }, {}, 'Every stock row'],
+      ['/api/timber-profiles/x', { name: 'x', thickness: 'wide' }, {}, 'thickness must be a size'],
+      ['/api/timber-profiles/x', { name: 'x', width: -45 }, {}, 'width must be a size'],
+      ['/api/timber-profiles/x', { name: 'x', species: 10 }, {}, 'species must be text'],
+      ['/api/timber-profiles/x', { name: 'x', stocks: 'nope' }, {}, 'stocks array'],
+      [
+        '/api/timber-profiles/x',
+        { name: 'x', stocks: [{ id: 's', name: '', length: 2400, price: 'free', qty: null }] },
+        {},
+        'Every stock row',
+      ],
     ]
     for (const [path, body, headers, message] of cases) {
       const response = await put(path, body, headers)
@@ -365,7 +407,80 @@ describe('persistence', () => {
     try {
       const state = await json(await fetch(`http://127.0.0.1:${again.port}/api/state`))
       expect(state.projects).toMatchObject([{ id: 'keep', name: 'Kept', revision: 1 }])
-      expect(state.stockProfiles).toEqual([])
+      expect(state.timberProfiles).toEqual([])
+    } finally {
+      await second.close()
+    }
+  })
+})
+
+describe('profiles saved as stock profiles', () => {
+  it('are carried over with their revisions, so later edits continue from them', async () => {
+    const dataDir = join(root, 'data-legacy')
+    const distDir = join(root, 'dist')
+    mkdirSync(dataDir, { recursive: true })
+    // The table an earlier server made, holding one stock profile at revision 3.
+    const old = new DatabaseSync(join(dataDir, 'cutlist.sqlite'))
+    old.exec(`CREATE TABLE stock_profiles (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      revision INTEGER NOT NULL,
+      data TEXT NOT NULL
+    )`)
+    old
+      .prepare('INSERT INTO stock_profiles VALUES (?, ?, ?, ?, ?, ?)')
+      .run('list_a', 'Pine list', 1, 2, 3, JSON.stringify({ id: 'list_a', name: 'Pine list', stocks: [] }))
+    old.close()
+
+    const upgraded = createApp({ dataDir, distDir })
+    const { port } = await upgraded.listen(0, '127.0.0.1')
+    const origin = `http://127.0.0.1:${port}`
+    try {
+      // The document is kept as it was found; the browser drops the old stock rows.
+      expect(await json(await fetch(`${origin}/api/timber-profiles/list_a`))).toMatchObject({
+        id: 'list_a',
+        name: 'Pine list',
+        stocks: [],
+        revision: 3,
+      })
+      expect((await json(await fetch(`${origin}/api/health`))).timberProfiles).toBe(1)
+      // The old route is gone, so nothing is half-kept under it.
+      expect((await fetch(`${origin}/api/stock-profiles`)).status).toBe(404)
+
+      // An edit guarded by the carried revision builds on it.
+      const edited = await fetch(`${origin}/api/timber-profiles/list_a`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'If-Match': '"3"' },
+        body: JSON.stringify(profile('list_a', 'Pine list')),
+      })
+      expect(edited.status).toBe(200)
+      expect(await json(edited)).toMatchObject({ name: 'Pine list', thickness: 90, revision: 4 })
+    } finally {
+      await upgraded.close()
+    }
+  })
+
+  it('are not looked for once the new table exists', async () => {
+    const dataDir = join(root, 'data-current')
+    const distDir = join(root, 'dist')
+    mkdirSync(dataDir, { recursive: true })
+    // A current database first, so the next start must not touch any old table.
+    const first = createApp({ dataDir, distDir })
+    await first.listen(0, '127.0.0.1')
+    await first.close()
+
+    const stray = new DatabaseSync(join(dataDir, 'cutlist.sqlite'))
+    stray.exec('CREATE TABLE stock_profiles (id TEXT PRIMARY KEY)')
+    stray.prepare('INSERT INTO stock_profiles VALUES (?)').run('stray')
+    stray.close()
+
+    const second = createApp({ dataDir, distDir })
+    const { port } = await second.listen(0, '127.0.0.1')
+    try {
+      const state = await json(await fetch(`http://127.0.0.1:${port}/api/state`))
+      expect(state.timberProfiles).toEqual([])
     } finally {
       await second.close()
     }

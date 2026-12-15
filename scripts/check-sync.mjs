@@ -74,10 +74,10 @@ const a = await openDevice('A')
 await settle(a.page)
 await renameProject(a.page, 'Project 1', 'Shared')
 await settle(a.page)
-console.log(`A renamed its sample to: ${await switcher(a.page)}`)
+console.log(`A renamed its starter project to: ${await switcher(a.page)}`)
 
 // --- a second, fresh device adopts it ------------------------------------------
-// Its own sample gives way to the server's project, and it writes nothing.
+// Its own untouched starter project gives way to the server's, and it writes nothing.
 const b = await openDevice('B')
 await b.page.waitForFunction(
   () => document.querySelector('.project-switcher-name')?.textContent === 'Shared',

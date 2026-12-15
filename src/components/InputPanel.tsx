@@ -1,26 +1,56 @@
-import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
 import { NumField } from './NumField'
 import { PlusIcon, TrashIcon } from './icons'
 import {
+  formatNumber,
   newPart,
-  newStock,
   TIME_LIMITS,
   type Job,
   type JobSettings,
   type PartRow,
   type StockRow,
 } from '../lib/job'
-import { nextStockProfileName, type StockProfileSummary } from '../lib/stockProfiles'
+import { formatMoney } from '../lib/format'
+import { profileDimension, type TimberProfileSummary } from '../lib/timberProfiles'
 
 interface InputPanelProps {
+  /** What the user types into the job: its parts and settings. Its stock is its profile's. */
   job: Job
   onChange: (job: Job) => void
   onOptimise: () => void
   onCancel: () => void
   solving: boolean
-  profiles: StockProfileSummary[]
-  onApplyProfile: (id: string) => void
-  onSaveProfile: (name: string) => void
+  /** The timber profile the job selects, and every profile it could select. */
+  profileId: string | null
+  profiles: TimberProfileSummary[]
+  onProfileChange: (id: string | null) => void
+}
+
+/** The stock a job cuts from, as its profile lists it: for looking at, not editing. */
+function StockSummary({ stocks }: { stocks: StockRow[] }) {
+  if (stocks.length === 0) {
+    return (
+      <p className="helper">
+        This profile has no stock lengths yet. Add them on the{' '}
+        <Link className="text-link" to="/timber-profiles">
+          timber profiles page
+        </Link>
+        .
+      </p>
+    )
+  }
+  return (
+    <ul className="stock-summary" aria-label="Stock this job cuts from">
+      {stocks.map((stock) => (
+        <li key={stock.id}>
+          <span className="stock-summary-name">{stock.name.trim() || 'Stock'}</span>
+          <span>{formatNumber(stock.length, 1)} mm</span>
+          <span>{formatMoney(Math.round(stock.price * 100))} each</span>
+          <span>{stock.qty === null ? 'unlimited' : `${formatNumber(stock.qty, 0)} available`}</span>
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 export function InputPanel({
@@ -29,22 +59,12 @@ export function InputPanel({
   onOptimise,
   onCancel,
   solving,
+  profileId,
   profiles,
-  onApplyProfile,
-  onSaveProfile,
+  onProfileChange,
 }: InputPanelProps) {
-  const [profileSaveOpen, setProfileSaveOpen] = useState(false)
-  const [profileName, setProfileName] = useState('')
-  const hasStock = job.stocks.some((stock) => stock.length > 0)
-
   const patchSettings = (patch: Partial<JobSettings>) =>
     onChange({ ...job, settings: { ...job.settings, ...patch } })
-
-  const patchStock = (id: string, patch: Partial<StockRow>) =>
-    onChange({
-      ...job,
-      stocks: job.stocks.map((s) => (s.id === id ? { ...s, ...patch } : s)),
-    })
 
   const patchPart = (id: string, patch: Partial<PartRow>) =>
     onChange({
@@ -52,22 +72,58 @@ export function InputPanel({
       parts: job.parts.map((p) => (p.id === id ? { ...p, ...patch } : p)),
     })
 
-  const removeStock = (id: string) =>
-    onChange({ ...job, stocks: job.stocks.filter((s) => s.id !== id) })
-
   const removePart = (id: string) =>
     onChange({ ...job, parts: job.parts.filter((p) => p.id !== id) })
 
-  const submitProfileSave = (event: FormEvent) => {
-    event.preventDefault()
-    const name = profileName.trim()
-    if (!name) return
-    onSaveProfile(name)
-    setProfileSaveOpen(false)
-  }
+  const profile = profiles.find((candidate) => candidate.id === profileId)
+  // A job keeps its selection even after that profile is deleted, so it can say so.
+  const missing = !!profileId && !profile
 
   return (
     <aside className="input-panel">
+      <section className="card panel-section">
+        <div className="section-head">
+          <h2>Timber profile</h2>
+          <span className="micro">{profile ? profileDimension(profile) : missing ? 'Not found' : 'None'}</span>
+        </div>
+
+        <select
+          className="field select profile-picker"
+          aria-label="Timber profile"
+          value={profileId ?? ''}
+          onChange={(event) => onProfileChange(event.target.value || null)}
+        >
+          <option value="">No timber profile</option>
+          {missing && <option value={profileId ?? ''}>Deleted profile</option>}
+          {profiles.map((candidate) => (
+            <option key={candidate.id} value={candidate.id}>
+              {candidate.name} · {profileDimension(candidate)}
+            </option>
+          ))}
+        </select>
+
+        {profile ? (
+          <>
+            <p className="helper">
+              The job cuts from this profile’s stock.
+              {profile.jobCount > 0 && ` Used by ${profile.jobCount} job${profile.jobCount === 1 ? '' : 's'}.`}
+            </p>
+            <StockSummary stocks={profile.stocks} />
+          </>
+        ) : missing ? (
+          <p className="helper">
+            The profile this job selected no longer exists, so it has no stock. Choose another.
+          </p>
+        ) : (
+          <p className="helper">
+            A job cuts from the stock of its timber profile, so it needs one.{' '}
+            <Link className="text-link" to="/timber-profiles">
+              Manage timber profiles
+            </Link>
+          </p>
+        )}
+      </section>
+
       <section className="card panel-section">
         <div className="section-head">
           <h2>Cutting setup</h2>
@@ -132,183 +188,7 @@ export function InputPanel({
           </select>
         </label>
 
-        <p className="helper">
-          Kerf is charged between parts. Blank stock quantity means unlimited.
-        </p>
-      </section>
-
-      <section className="card panel-section">
-        <div className="section-head">
-          <h2>Stock</h2>
-          <span className="micro">{job.stocks.length} size{job.stocks.length === 1 ? '' : 's'}</span>
-        </div>
-        {job.stocks.length === 0 ? (
-          <p className="empty-rows">No stock yet. Add the lengths you can buy.</p>
-        ) : (
-          <table className="rows stock-rows">
-            <colgroup>
-              <col style={{ width: '39%' }} />
-              <col style={{ width: '21%' }} />
-              <col style={{ width: '21%' }} />
-              <col style={{ width: '12%' }} />
-              <col style={{ width: '7%' }} />
-            </colgroup>
-            <thead>
-              <tr>
-                <th scope="col">Item</th>
-                <th scope="col">Length mm</th>
-                <th scope="col">Price AUD</th>
-                <th scope="col">Qty</th>
-                <th scope="col">
-                  <span className="sr-only">Remove</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {job.stocks.map((stock) => (
-                <tr key={stock.id}>
-                  <td>
-                    <input
-                      className="field name"
-                      value={stock.name}
-                      placeholder="2.4 m pine"
-                      aria-label="Stock name"
-                      autoComplete="off"
-                      onChange={(e) => patchStock(stock.id, { name: e.target.value })}
-                    />
-                  </td>
-                  <td>
-                    <NumField
-                      value={stock.length}
-                      onChange={(v) => patchStock(stock.id, { length: v ?? 0 })}
-                      ariaLabel={`Length of ${stock.name || 'stock'} in millimetres`}
-                    />
-                  </td>
-                  <td>
-                    <NumField
-                      value={stock.price}
-                      onChange={(v) => patchStock(stock.id, { price: v ?? 0 })}
-                      ariaLabel={`Price of ${stock.name || 'stock'} in Australian dollars`}
-                    />
-                  </td>
-                  <td>
-                    <NumField
-                      value={stock.qty}
-                      nullable
-                      placeholder="∞"
-                      onChange={(v) => patchStock(stock.id, { qty: v })}
-                      ariaLabel={`Quantity of ${stock.name || 'stock'}, blank for unlimited`}
-                      title="Blank = unlimited"
-                    />
-                  </td>
-                  <td>
-                    <button
-                      type="button"
-                      className="icon-btn danger"
-                      onClick={() => removeStock(stock.id)}
-                      aria-label={`Remove ${stock.name || 'stock'}`}
-                      title="Remove stock"
-                    >
-                      <TrashIcon />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-
-        <div className="profile-tools">
-          <select
-            className="field select"
-            value=""
-            aria-label="Load a stock profile"
-            disabled={profiles.length === 0}
-            title={
-              profiles.length === 0
-                ? 'No stock profiles saved yet'
-                : 'Replace this job’s stock rows with a saved profile'
-            }
-            onChange={(event) => {
-              if (event.target.value) onApplyProfile(event.target.value)
-            }}
-          >
-            <option value="">
-              {profiles.length === 0 ? 'No stock profiles saved' : 'Load a stock profile…'}
-            </option>
-            {profiles.map((profile) => (
-              <option key={profile.id} value={profile.id}>
-                {profile.name} · {profile.stockCount} size{profile.stockCount === 1 ? '' : 's'}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className="ghost small"
-            onClick={() => {
-              setProfileName(nextStockProfileName(profiles))
-              setProfileSaveOpen(true)
-            }}
-            disabled={!hasStock || profileSaveOpen}
-            title={
-              hasStock
-                ? 'Save this job’s stock rows as a profile'
-                : 'Add a stock length before saving a profile'
-            }
-          >
-            Save as profile
-          </button>
-        </div>
-
-        {profileSaveOpen && (
-          <form className="save-as-panel stock-profile-save" onSubmit={submitProfileSave}>
-            <label className="stack save-as-label">
-              <span>New stock profile name</span>
-              <input
-                className="field"
-                value={profileName}
-                autoFocus
-                aria-label="New stock profile name"
-                onFocus={(event) => event.currentTarget.select()}
-                onChange={(event) => setProfileName(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape') {
-                    event.preventDefault()
-                    setProfileSaveOpen(false)
-                  }
-                }}
-              />
-            </label>
-            <div className="save-as-actions">
-              <button type="submit" className="primary small" disabled={!profileName.trim()}>
-                Save profile
-              </button>
-              <button
-                type="button"
-                className="ghost small"
-                onClick={() => setProfileSaveOpen(false)}
-              >
-                Cancel
-              </button>
-            </div>
-          </form>
-        )}
-
-        <button
-          type="button"
-          className="add-row"
-          onClick={() =>
-            onChange({
-              ...job,
-              stocks: [
-                ...job.stocks,
-                newStock({ length: job.stocks.at(-1)?.length ?? 2400 }),
-              ],
-            })
-          }
-        >
-          <PlusIcon /> Add stock length
-        </button>
+        <p className="helper">Kerf is charged between parts.</p>
       </section>
 
       <section className="card panel-section">
@@ -346,7 +226,6 @@ export function InputPanel({
                     <input
                       className="field name"
                       value={part.label}
-                      placeholder="Shelf"
                       aria-label="Part label"
                       autoComplete="off"
                       onChange={(e) => patchPart(part.id, { label: e.target.value })}

@@ -61,31 +61,23 @@ export function newStock(overrides: Partial<StockRow> = {}): StockRow {
   return { id: uid('stock'), name: '', length: 0, price: 0, qty: null, ...overrides }
 }
 
-export function sampleJob(): Job {
-  return {
-    settings: { kerf: 3, leftTrim: 0, rightTrim: 0, minRemnant: 300, timeLimitMs: 10_000 },
-    stocks: [
-      { id: uid('stock'), name: '1.2 m offcut', length: 1200, price: 1.5, qty: 4 },
-      { id: uid('stock'), name: '2.4 m pine', length: 2400, price: 9.9, qty: null },
-      { id: uid('stock'), name: '3.6 m pine', length: 3600, price: 13.9, qty: null },
-      { id: uid('stock'), name: '4.8 m pine', length: 4800, price: 17.5, qty: null },
-      { id: uid('stock'), name: '5.4 m pine', length: 5400, price: 20.6, qty: null },
-    ],
-    parts: [
-      { id: uid('part'), label: 'Side panel', length: 1800, qty: 4 },
-      { id: uid('part'), label: 'Shelf', length: 900, qty: 6 },
-      { id: uid('part'), label: 'Back rail', length: 1200, qty: 4 },
-      { id: uid('part'), label: 'Spacer', length: 450, qty: 8 },
-      { id: uid('part'), label: 'Cleat', length: 700, qty: 2 },
-    ],
-  }
+const DEFAULT_SETTINGS: JobSettings = {
+  kerf: 3,
+  leftTrim: 0,
+  rightTrim: 0,
+  minRemnant: 300,
+  timeLimitMs: 10_000,
 }
 
+/**
+ * A new job: the cutting settings and one empty part row to type into. It has
+ * no stock of its own; that comes from the timber profile it selects.
+ */
 export function blankJob(): Job {
   return {
-    settings: { kerf: 3, leftTrim: 0, rightTrim: 0, minRemnant: 300, timeLimitMs: 10_000 },
-    stocks: [newStock({ name: '', length: 2400, price: 0, qty: null })],
-    parts: [newPart({ length: 1000, qty: 1 })],
+    settings: { ...DEFAULT_SETTINGS },
+    stocks: [],
+    parts: [newPart()],
   }
 }
 
@@ -95,7 +87,10 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
-/** Fills in defaults and drops anything that is not an object. Shared by jobs and stock profiles. */
+/**
+ * Fills in defaults and drops anything that is not an object. Shared by the
+ * stock of timber profiles and by the job snapshots that solved plans keep.
+ */
 export function normaliseStocks(input: unknown): StockRow[] {
   if (!Array.isArray(input)) return []
   return input
@@ -126,7 +121,7 @@ export function normaliseJob(input: unknown): Job | null {
   const stocks = normaliseStocks(raw.stocks)
 
   const settings = raw.settings as Partial<JobSettings>
-  const fallback = sampleJob().settings
+  const fallback = DEFAULT_SETTINGS
   return {
     parts,
     stocks,
@@ -141,16 +136,16 @@ export function normaliseJob(input: unknown): Job | null {
 }
 
 export function loadJob(): Job {
-  if (typeof localStorage === 'undefined') return sampleJob()
+  if (typeof localStorage === 'undefined') return blankJob()
   try {
     const raw = localStorage.getItem(LEGACY_JOB_KEY)
-    if (!raw) return sampleJob()
+    if (!raw) return blankJob()
     const parsed = normaliseJob(JSON.parse(raw))
-    if (!parsed) return sampleJob()
-    if (parsed.parts.length === 0 && parsed.stocks.length === 0) return sampleJob()
+    if (!parsed) return blankJob()
+    if (parsed.parts.length === 0 && parsed.stocks.length === 0) return blankJob()
     return parsed
   } catch {
-    return sampleJob()
+    return blankJob()
   }
 }
 

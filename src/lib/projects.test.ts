@@ -84,6 +84,60 @@ describe('project library', () => {
     )
   })
 
+  it('starts a first visit on one blank project', () => {
+    const loaded = loadProjects()
+
+    expect(loaded.projects).toHaveLength(1)
+    const project = loaded.projects[0]
+    expect(project.name).toBe('Project 1')
+    expect(loaded.activeProjectId).toBe(project.id)
+    const [tab] = project.workspace.tabs
+    expect(project.workspace.tabs).toHaveLength(1)
+    expect(tab.name).toBe('Job 1')
+    expect(tab.price).toBeNull()
+    // One empty part row: nothing is typed in until the user does it. The job
+    // has no stock of its own; that comes with the timber profile it selects.
+    expect(tab.job.stocks).toEqual([])
+    expect(tab.job.parts.map((part) => [part.label, part.length, part.qty])).toEqual([['', 0, 1]])
+    expect(tab.job.settings.kerf).toBe(3)
+  })
+
+  it('seeds the first project from the legacy single job when there is one', () => {
+    localStorage.setItem(
+      'cutlist.job.v1',
+      JSON.stringify({
+        parts: [{ label: 'Rail', length: 900, qty: 2 }],
+        stocks: [{ name: 'Pine', length: 2400, price: 9.9, qty: null }],
+        settings: { kerf: 4 },
+      }),
+    )
+
+    const loaded = loadProjects()
+
+    expect(loaded.projects[0].name).toBe('Project 1')
+    const [tab] = loaded.projects[0].workspace.tabs
+    expect(tab.name).toBe('Job 1')
+    expect(tab.job.parts.map((part) => [part.label, part.length, part.qty])).toEqual([['Rail', 900, 2]])
+    // The parts and settings are carried over. Stock now belongs to timber
+    // profiles, so the rows of the old job are not.
+    expect(tab.job.stocks).toEqual([])
+    expect(tab.job.settings.kerf).toBe(4)
+  })
+
+  it('remembers the timber profile each job selects', () => {
+    const workspace: Workspace = {
+      tabs: [createTab(blankJob(), 'Joists', 'profile_a'), createTab(blankJob(), 'Loose')],
+      activeTabId: '',
+    }
+    workspace.activeTabId = workspace.tabs[0].id
+    const project = createProject('Site A', workspace)
+    expect(saveProjects({ activeProjectId: project.id, projects: [project] })).toBe('full')
+
+    const loaded = loadProjects()
+
+    expect(loaded.projects[0].workspace.tabs.map((tab) => tab.profileId)).toEqual(['profile_a', null])
+  })
+
   it('migrates the previous single workspace into Project 1', () => {
     const tab = createTab(blankJob(), 'Carried over')
     const workspace = { tabs: [tab], activeTabId: tab.id }

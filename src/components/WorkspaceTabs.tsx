@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { hasResults, type JobTab } from '../lib/workspace'
-import { jobKey } from '../lib/job'
+import type { TimberProfile } from '../lib/timberProfiles'
+import { hasResults, isTabSolved, type JobTab } from '../lib/workspace'
 import { BoltIcon, CopyIcon, PencilIcon, PlusIcon, StopIcon } from './icons'
 
 interface WorkspaceTabsProps {
   tabs: JobTab[]
+  /** Profile id → profile. A tab is only current while its profile's stock is what it was solved with. */
+  profileById: Record<string, TimberProfile>
   activeId: string
   solvingIds: Set<string>
   errors: Record<string, string>
@@ -15,13 +17,13 @@ interface WorkspaceTabsProps {
   onClose: (id: string) => void
   onRename: (id: string, name: string) => void
   onDuplicate: () => void
-  onSample: () => void
   onSolveAll: () => void
   onStop: () => void
 }
 
 export function WorkspaceTabs({
   tabs,
+  profileById,
   activeId,
   solvingIds,
   errors,
@@ -32,7 +34,6 @@ export function WorkspaceTabs({
   onClose,
   onRename,
   onDuplicate,
-  onSample,
   onSolveAll,
   onStop,
 }: WorkspaceTabsProps) {
@@ -75,8 +76,9 @@ export function WorkspaceTabs({
             const active = tab.id === activeId
             const solving = solvingIds.has(tab.id)
             const error = errors[tab.id]
+            const profile = tab.profileId ? profileById[tab.profileId] : undefined
             const solved = hasResults(tab)
-            const stale = solved && tab.solvedKey !== jobKey(tab.job)
+            const stale = solved && !isTabSolved(tab, profile)
             const status = solving
               ? 'solving'
               : error
@@ -105,6 +107,9 @@ export function WorkspaceTabs({
                     : status === 'ok'
                       ? ', solved'
                       : ', not solved'
+
+            // The tooltip says which timber size the job cuts for, even once it is renamed.
+            const label = profile ? `${tab.name} · ${profile.name}` : tab.name
 
             return (
               <div
@@ -143,7 +148,7 @@ export function WorkspaceTabs({
                     aria-label={`${tab.name}${accessibleStatus}`}
                     id={`job-tab-${tab.id}`}
                     className="tab-main"
-                    title={`${tab.name} — ${statusText}. Double-click to rename.`}
+                    title={`${label} — ${statusText}. Double-click to rename.`}
                     onClick={() => onSelect(tab.id)}
                     onDoubleClick={() => startRename(tab)}
                   >
@@ -183,14 +188,6 @@ export function WorkspaceTabs({
       </div>
 
       <div className="workspace-actions">
-        <button
-          type="button"
-          className="ghost small"
-          onClick={onSample}
-          title="Add the sample job in a new tab"
-        >
-          <PlusIcon /> Sample job
-        </button>
         <button
           type="button"
           className="ghost small"

@@ -46,11 +46,147 @@ const waitForBatch = () =>
 
 const solveAll = page.getByRole('button', { name: /^Solve all/ })
 
+// --- handles and helpers, used throughout --------------------------------------
+const tabCount = () => page.locator('.job-tab').count()
+const okDots = () => page.locator('.job-tab .tab-dot.ok').count()
+const projectSwitch = page.getByRole('button', { name: /^Projects:/ })
+const projectRows = () => page.locator('.project-row').count()
+const projectName = () => page.locator('.project-switcher-name').innerText()
+const heroPrice = () => page.locator('.stat.hero .stat-value').innerText()
+
+const profileRows = () => page.locator('.profile-row').count()
+const profilePicker = page.getByRole('combobox', { name: 'Timber profile', exact: true })
+const pickerLabel = () => profilePicker.evaluate((select) => select.options[select.selectedIndex].text)
+// What a job cuts from, as its profile lists it.
+const stockSummary = page.locator('.stock-summary li')
+const newJob = page.getByRole('button', { name: 'New job' })
+const newJobDialog = page.getByRole('dialog', { name: 'New job' })
+const newJobProfile = newJobDialog.getByRole('combobox', { name: 'Timber profile for the new job' })
+const jobName = newJobDialog.getByRole('textbox', { name: 'Job name' })
+const profileName = page.getByRole('textbox', { name: 'Timber profile name' })
+const thickness = page.getByLabel('Profile thickness in millimetres')
+const width = page.getByLabel('Profile width in millimetres')
+const species = page.getByLabel('Profile species or grade')
+// Exact: the job panel also links to the page as "Manage timber profiles".
+const profilesLink = page.getByRole('link', { name: 'Timber profiles', exact: true })
+const profilesHeading = page.getByRole('heading', { name: 'Timber profiles', exact: true })
+const openProfiles = async () => {
+  await profilesLink.click()
+  await page.waitForURL((url) => url.pathname === '/timber-profiles')
+  await profilesHeading.waitFor()
+}
+const backToJobs = async () => {
+  await page.getByRole('link', { name: /^Back to / }).click()
+  await page.waitForURL((url) => url.pathname === '/')
+}
+const addProfile = () => page.getByRole('button', { name: 'New timber profile' }).click()
+const waitForProfiles = (count) =>
+  page.waitForFunction(
+    (expected) => document.querySelectorAll('.profile-row').length === expected,
+    count,
+    { timeout: 5_000 },
+  )
+
+/** Types [name, numbers...] into each row of a table, adding rows until they all exist. */
+async function typeRows(table, rows, addButton) {
+  const body = page.locator(`${table} tbody tr`)
+  for (const [index, values] of rows.entries()) {
+    while ((await body.count()) <= index) {
+      await page.getByRole('button', { name: addButton }).click()
+    }
+    const inputs = body.nth(index).getByRole('textbox')
+    for (const [column, value] of values.entries()) {
+      if (value !== '') await inputs.nth(column).fill(value)
+    }
+  }
+}
+
 // The app always saves to the browser first. With EXPECT_SERVER=1 the server must also be
 // syncing (Docker or `npm start`); without it, e.g. plain `npm run dev`, it stays browser-only.
 const expectServer = process.env.EXPECT_SERVER === '1'
 
 await page.goto(base, { waitUntil: 'networkidle' })
+
+// A first visit starts blank: no plan, no profiles, and one empty part row to type into.
+await page.locator('.empty-state h2').waitFor({ timeout: 5_000 })
+if (await page.locator('.stat.hero').count()) errors.push('A first visit should not show a plan.')
+if ((await page.getByLabel('Length of part in millimetres').inputValue()) !== '0') {
+  errors.push('A blank job came with a part length typed in.')
+}
+if ((await page.locator('.empty-state h2').innerText()) !== 'Start with a timber profile') {
+  errors.push(
+    `A job without a profile should say so, saw "${await page.locator('.empty-state h2').innerText()}".`,
+  )
+}
+// A job cuts from its profile’s stock, so the job page has no stock table of its own.
+if (await page.locator('.stock-rows').count()) errors.push('The job page should not have a stock table.')
+
+// With no profile a job has no stock, so a new job offers to add one. That leads to the
+// profiles page, where the stock is kept.
+await newJob.click()
+await newJobDialog.waitFor()
+await newJobDialog.getByRole('button', { name: 'Add a timber profile' }).click()
+await profilesHeading.waitFor()
+if ((await profileRows()) !== 0) errors.push('A fresh install should start with no timber profiles.')
+
+// Nothing is preloaded, so the test types in its own: a timber profile with the boards a
+// shelving cut list could come from, and then the parts. Both of the job’s optimal plans
+// are known, which the totals checked below rely on.
+const typedStocks = [
+  ['1.2 m offcut', '1200', '1.5', '4'],
+  ['2.4 m pine', '2400', '9.9', ''],
+  ['3.6 m pine', '3600', '13.9', ''],
+  ['4.8 m pine', '4800', '17.5', ''],
+  ['5.4 m pine', '5400', '20.6', ''],
+]
+const typedParts = [
+  ['Side panel', '1800', '4'],
+  ['Shelf', '900', '6'],
+  ['Back rail', '1200', '4'],
+  ['Spacer', '450', '8'],
+  ['Cleat', '700', '2'],
+]
+
+await addProfile()
+await thickness.fill('90')
+await width.fill('45')
+await species.fill('Pine')
+// The name follows the size and species until it is typed over.
+if ((await profileName.inputValue()) !== '90 × 45 Pine') {
+  errors.push(`The profile name did not follow its size: "${await profileName.inputValue()}".`)
+}
+await typeRows('.stock-rows', typedStocks, 'Add stock length')
+// A sixth row with nothing typed into it: a new row starts blank, and is not kept.
+await page.getByRole('button', { name: 'Add stock length' }).click()
+if ((await page.locator('.stock-rows tbody tr').count()) !== 6) {
+  errors.push('Add stock length did not add a row to the profile.')
+}
+await page.getByRole('button', { name: 'Add profile' }).click()
+await waitForProfiles(1)
+if (!(await page.locator('.profile-row').first().innerText()).includes('5 stock sizes')) {
+  errors.push('The new profile did not keep its five stock lengths, and only those.')
+}
+
+// The job had no stock until it selected the profile. Now it shows what it cuts from,
+// for looking at only.
+await backToJobs()
+if (await page.locator('.stock-summary').count()) {
+  errors.push('A job without a profile should show no stock.')
+}
+await profilePicker.selectOption({ label: '90 × 45 Pine · 90 × 45 mm' })
+if ((await stockSummary.count()) !== 5) {
+  errors.push(`The job should show its profile’s five stock lengths, saw ${await stockSummary.count()}.`)
+}
+if (await page.locator('.stock-summary input').count()) {
+  errors.push('The stock shown on a job should be read-only.')
+}
+if (!(await stockSummary.first().innerText()).includes('1,200 mm')) {
+  errors.push('The stock shown on a job does not list its lengths.')
+}
+await page.screenshot({ path: join(out, 'cutlist-job-profile.png'), fullPage: false })
+
+await typeRows('.part-rows', typedParts, 'Add part')
+await page.getByRole('button', { name: 'Optimise', exact: true }).click()
 await waitForPlan()
 await page.waitForFunction(
   (server) =>
@@ -61,7 +197,7 @@ await page.waitForFunction(
   { timeout: 15_000 },
 )
 
-const price = await page.locator('.stat.hero .stat-value').innerText()
+const price = await heroPrice()
 const search = await page.locator('.stat.status .stat-sub').innerText()
 const status = await page.locator('.stat.status .stat-value').innerText()
 const shoppingTotal = await page.locator('.shop-total strong').innerText()
@@ -72,7 +208,7 @@ if (price !== shoppingTotal) errors.push('Plan total and shopping-list total dif
 await page.screenshot({ path: join(out, 'cutlist-light.png'), fullPage: true })
 
 await page.getByRole('tab', { name: 'Least waste' }).click()
-const wastePrice = await page.locator('.stat.hero .stat-value').innerText()
+const wastePrice = await heroPrice()
 console.log(`least-waste plan: ${wastePrice}`)
 await page.getByRole('tab', { name: 'Cheapest' }).click()
 
@@ -96,12 +232,6 @@ await page.screenshot({ path: join(out, 'cutlist-print.png'), fullPage: true })
 await page.emulateMedia({ media: 'screen' })
 
 // --- multiple jobs ---------------------------------------------------------
-const tabCount = () => page.locator('.job-tab').count()
-const okDots = () => page.locator('.job-tab .tab-dot.ok').count()
-const projectSwitch = page.getByRole('button', { name: /^Projects:/ })
-const projectRows = () => page.locator('.project-row').count()
-const projectName = () => page.locator('.project-switcher-name').innerText()
-
 await page.getByRole('button', { name: 'Duplicate' }).click()
 if ((await tabCount()) !== 2) errors.push('Duplicate did not create a second tab.')
 if ((await okDots()) !== 2) errors.push('Duplicated job did not inherit its solved result.')
@@ -120,12 +250,12 @@ await waitForBatch()
 const dots = await okDots()
 console.log(`tabs after Solve all: ${await tabCount()}, up-to-date: ${dots}`)
 if (dots !== 3) errors.push(`Expected 3 solved tabs after Solve all, saw ${dots}.`)
-if ((await page.locator('.stat.hero .stat-value').innerText()) !== '$75.50') {
+if ((await heroPrice()) !== '$75.50') {
   errors.push('Solve-all did not produce the expected active plan.')
 }
 
 await page.locator('.job-tab .tab-main').first().click()
-if ((await page.locator('.stat.hero .stat-value').innerText()) !== '$75.50') {
+if ((await heroPrice()) !== '$75.50') {
   errors.push('Switching back to the first job lost its plan.')
 }
 
@@ -149,7 +279,7 @@ if (persistedDots !== 3) errors.push(`Expected 3 solved tabs after reload, saw $
 if ((await page.locator('.job-tab .tab-name').first().innerText()) !== 'Renamed job') {
   errors.push('Renamed tab did not persist.')
 }
-if ((await page.locator('.stat.hero .stat-value').innerText()) !== '$75.50') {
+if ((await heroPrice()) !== '$75.50') {
   errors.push('Restored tab did not show its saved plan.')
 }
 
@@ -223,78 +353,155 @@ if ((await projectName()) !== 'Smoke project') {
 }
 if ((await tabCount()) !== 3) errors.push('Switching back lost the saved tabs.')
 
-// --- stock profiles ----------------------------------------------------------
-// Save the active job's stock rows as a profile, change them, then load the profile back.
-const stockCount = () => page.locator('.stock-rows tbody tr').count()
-const profilePicker = page.getByRole('combobox', { name: 'Load a stock profile' })
-const profileRows = () => page.locator('.profile-row').count()
-const loadProfile = async (name) => {
-  const value = await profilePicker.locator('option', { hasText: name }).getAttribute('value')
-  await profilePicker.selectOption(value)
+// --- timber profiles ----------------------------------------------------------
+// A job is cut from the stock of its profile, so the profile decides what can be
+// bought. Changing the selection, or the profile’s stock, is a change to the job.
+await openProfiles()
+if ((await profileRows()) !== 1) errors.push(`Expected 1 timber profile, saw ${await profileRows()}.`)
+
+// A second profile, named by hand, with a single stock length.
+await addProfile()
+await thickness.fill('140')
+await width.fill('25')
+await profileName.fill('Decking')
+await page.getByLabel('Length of stock in millimetres').fill('3000')
+await page.getByLabel('Price of stock in Australian dollars').fill('14.5')
+await page.getByRole('button', { name: 'Add profile' }).click()
+await waitForProfiles(2)
+if (!(await page.locator('.profile-row', { hasText: 'Decking' }).innerText()).includes('1 stock size')) {
+  errors.push('The new profile did not keep its stock length.')
 }
-if (!(await profilePicker.isDisabled())) errors.push('Profile picker should be disabled until a profile exists.')
 
-await page.getByRole('button', { name: 'Save as profile' }).click()
-await page.getByRole('textbox', { name: 'New stock profile name' }).fill('Pine list')
-await page.getByRole('button', { name: 'Save profile' }).click()
-await page.waitForFunction(() => !document.querySelector('.stock-profile-save'), null, { timeout: 5_000 })
-const beforeProfile = await stockCount()
-await page.locator('.stock-rows tbody tr').first().getByRole('button', { name: /^Remove/ }).click()
-if ((await stockCount()) !== beforeProfile - 1) errors.push('Removing a stock row did not update the table.')
-await loadProfile('Pine list')
-if ((await stockCount()) !== beforeProfile) errors.push('Loading a stock profile did not restore the stock rows.')
-// Loading is a copy: the profile keeps its rows after the job changes again.
-await page.locator('.stock-rows tbody tr').first().getByRole('button', { name: /^Remove/ }).click()
-await loadProfile('Pine list')
-if ((await stockCount()) !== beforeProfile) errors.push('A stock profile did not keep its own rows.')
-
+// The page is a real address: a reload there lands on it, with the profiles.
 await page.waitForTimeout(600)
 await page.reload({ waitUntil: 'networkidle' })
+await profilesHeading.waitFor()
+if ((await profileRows()) !== 2) {
+  errors.push(`Timber profiles did not survive a reload: saw ${await profileRows()}.`)
+}
+console.log(`profiles after reload: ${await page.locator('.profile-row .project-row-name').allInnerTexts()}`)
+await page.screenshot({ path: join(out, 'cutlist-profiles.png'), fullPage: true })
+
+// Back in the project. The first job was cut from the pine profile. Switching it to
+// another profile changes its stock, so its plan is stale until it is switched back.
+await backToJobs()
+await page.locator('.job-tab .tab-main').first().click()
 await waitForPlan()
-if ((await profilePicker.locator('option', { hasText: 'Pine list' }).count()) !== 1) {
-  errors.push('Stock profile did not survive a reload.')
+await profilePicker.selectOption({ label: 'Decking · 140 × 25 mm' })
+await page.locator('.job-tab').first().locator('.tab-dot.stale').waitFor({ timeout: 5_000 })
+if ((await stockSummary.count()) !== 1) {
+  errors.push('The job did not take its new profile’s stock.')
 }
-if ((await stockCount()) !== beforeProfile) errors.push('Stock rows did not survive a reload.')
+await profilePicker.selectOption({ label: '90 × 45 Pine · 90 × 45 mm' })
+await page.locator('.job-tab').first().locator('.tab-dot.ok').waitFor({ timeout: 5_000 })
 
-await projectSwitch.click()
-await page.getByRole('dialog', { name: 'Projects' }).waitFor()
-if ((await profileRows()) !== 1) errors.push(`Expected 1 stock profile, saw ${await profileRows()}.`)
-await page.getByRole('button', { name: 'Rename Pine list' }).click()
-const profileRename = page.getByRole('textbox', { name: 'Stock profile name' })
-await profileRename.fill('Pine list 2')
-await profileRename.press('Enter')
-if ((await page.locator('.profile-row .project-row-name').innerText()) !== 'Pine list 2') {
-  errors.push('Renaming the stock profile did not stick.')
+// A new job starts with the profile it is given, is named after it, and is solved
+// from that profile’s stock: one 3 m board at $14.50 covers a single 1 m part.
+await newJob.click()
+await newJobDialog.waitFor()
+await newJobProfile.selectOption({ label: 'Decking · 140 × 25 mm' })
+if ((await jobName.inputValue()) !== 'Decking') {
+  errors.push(`A new job was not named after its profile: "${await jobName.inputValue()}".`)
 }
-// A second profile from the dialog, then removed again.
-await page.getByRole('button', { name: /Save current stock list/ }).click()
-await page.getByRole('textbox', { name: 'New stock profile name' }).fill('Throwaway')
-await page.getByRole('button', { name: 'Save profile' }).click()
-await page.waitForFunction(() => document.querySelectorAll('.profile-row').length === 2, null, {
-  timeout: 5_000,
-})
-await page.getByRole('button', { name: 'Delete Throwaway' }).click()
-if ((await profileRows()) !== 1) errors.push('Deleting a stock profile did not remove it.')
-await page.getByRole('button', { name: 'Close projects' }).click()
-if ((await profilePicker.locator('option', { hasText: 'Pine list 2' }).count()) !== 1) {
-  errors.push('Renamed stock profile did not reach the picker.')
-}
-
-// New blank job, then add the sample as another tab.
-await page.getByRole('button', { name: 'New job' }).click()
+await newJobDialog.getByRole('button', { name: 'Create job' }).click()
 await page.locator('.empty-state h2').waitFor({ timeout: 5_000 })
 if ((await tabCount()) !== 4) errors.push('New job did not create a fourth tab.')
-await page.locator('.workspace-actions').getByRole('button', { name: 'Sample job' }).click()
+if ((await page.locator('.job-tab .tab-name').last().innerText()) !== 'Decking') {
+  errors.push('The new tab was not named after its profile.')
+}
+if ((await pickerLabel()) !== 'Decking · 140 × 25 mm') {
+  errors.push(`The new job did not select its profile: "${await pickerLabel()}".`)
+}
+await page.getByLabel('Length of part in millimetres').fill('1000')
+await page.getByRole('button', { name: 'Optimise', exact: true }).click()
 await waitForPlan()
-if ((await tabCount()) !== 5) errors.push('Sample job did not create a fifth tab.')
-console.log(`sample tab active: ${await page.locator('.stat.hero .stat-value').innerText()}`)
+const deckPrice = await heroPrice()
+if (deckPrice !== '$14.50') {
+  errors.push(`A job should be solved from its profile’s stock: expected $14.50, saw ${deckPrice}.`)
+}
+
+// Both profiles are in use, and the page says so: the pine one by the first job and its
+// two duplicates, the decking one by the new job.
+await openProfiles()
+const pineRow = page.locator('.profile-row', { hasText: '90 × 45 Pine' })
+const deckingRow = page.locator('.profile-row', { hasText: 'Decking' })
+if (!(await pineRow.innerText()).includes('Used by 3 jobs')) {
+  errors.push(`The pine profile should be used by 3 jobs: "${await pineRow.innerText()}".`)
+}
+if (!(await deckingRow.innerText()).includes('Used by 1 job')) {
+  errors.push(`The decking profile should be used by 1 job: "${await deckingRow.innerText()}".`)
+}
+
+// The profile’s stock is the job’s stock: a price edited here is what the job pays.
+// The size changes too, everywhere the profile is named.
+await page.getByRole('button', { name: 'Edit Decking' }).click()
+await page.getByLabel('Price of stock in Australian dollars').fill('15.5')
+await width.fill('30')
+await page.getByRole('button', { name: 'Save changes' }).click()
+await page.waitForFunction(() => !document.querySelector('.profile-row.editing'), null, { timeout: 5_000 })
+if (!(await page.locator('.profile-row', { hasText: 'Decking' }).innerText()).includes('140 × 30 mm')) {
+  errors.push('Editing a profile did not change its size.')
+}
+await backToJobs()
+// The decking job is out of date, and re-optimising uses the new price.
+await page.locator('.job-tab').last().locator('.tab-dot.stale').waitFor({ timeout: 5_000 })
+await page.getByRole('button', { name: 'Re-optimise' }).click()
+await waitForPlan()
+const dearer = await heroPrice()
+if (dearer !== '$15.50') {
+  errors.push(`A profile’s new price did not reach its job: expected $15.50, saw ${dearer}.`)
+}
+if ((await pickerLabel()) !== 'Decking · 140 × 30 mm') {
+  errors.push(`The job did not show its profile’s new size: "${await pickerLabel()}".`)
+}
+
+// A profile deleted while a job uses it: the job says so, and has no stock until
+// it selects another.
+await openProfiles()
+await addProfile()
+await thickness.fill('200')
+await width.fill('50')
+await page.getByRole('button', { name: 'Add profile' }).click()
+await waitForProfiles(3)
+await backToJobs()
+await profilePicker.selectOption({ label: '200 × 50 · 200 × 50 mm' })
+if (await page.locator('.stock-summary').count()) {
+  errors.push('A profile with no stock lengths should give its job none.')
+}
+await openProfiles()
+await page.getByRole('button', { name: 'Delete 200 × 50' }).click()
+await waitForProfiles(2)
+await backToJobs()
+if ((await pickerLabel()) !== 'Deleted profile') {
+  errors.push(`A job whose profile was deleted should say so: "${await pickerLabel()}".`)
+}
+if (await page.locator('.stock-summary').count()) {
+  errors.push('A job whose profile was deleted should show no stock.')
+}
+await profilePicker.selectOption({ label: 'No timber profile' })
 
 await page.locator('.job-tab').last().getByRole('button', { name: /^Close / }).click()
-if ((await tabCount()) !== 4) errors.push('Closing the sample tab did not remove it.')
+if ((await tabCount()) !== 3) errors.push('Closing the new tab did not remove it.')
 
 // --- mobile ---------------------------------------------------------------
+// Typing a job and pressing Optimise on a phone scrolls down to the results.
 await page.setViewportSize({ width: 390, height: 844 })
-await page.locator('.workspace-actions').getByRole('button', { name: 'Sample job' }).click()
+await newJob.click()
+await newJobDialog.waitFor()
+// A new job opens on a profile: the active job’s.
+if ((await newJobProfile.locator('option:checked').innerText()) === 'No timber profile') {
+  errors.push('The new job dialog should open with a timber profile selected.')
+}
+// A job can also start without one; it then gets the next free "Job n" name, and no stock.
+await newJobProfile.selectOption({ label: 'No timber profile' })
+if (!/^Job \d+$/.test(await jobName.inputValue())) {
+  errors.push(`A job with no profile should get a "Job n" name, saw "${await jobName.inputValue()}".`)
+}
+// This one cuts from the pine profile, so a part is all it needs.
+await newJobProfile.selectOption({ label: '90 × 45 Pine · 90 × 45 mm' })
+await newJobDialog.getByRole('button', { name: 'Create job' }).click()
+await page.getByLabel('Length of part in millimetres').fill('1000')
+await page.getByRole('button', { name: 'Optimise', exact: true }).click()
 await waitForPlan()
 await page.waitForTimeout(700)
 const scrollY = await page.evaluate(() => Math.round(window.scrollY))
@@ -305,7 +512,18 @@ await page.screenshot({ path: join(out, 'cutlist-mobile.png'), fullPage: false }
 await projectSwitch.click()
 await page.getByRole('dialog', { name: 'Projects' }).waitFor()
 if ((await projectRows()) < 2) errors.push('Mobile projects dialog did not list projects.')
+if ((await page.locator('.profile-row').count()) !== 0) {
+  errors.push('The project manager should no longer list profiles.')
+}
 await page.getByRole('button', { name: 'Close projects' }).click()
+
+// The navigation works on a phone too, where the profiles link is its icon alone.
+await openProfiles()
+if ((await profileRows()) !== 2) errors.push('The mobile profiles page did not list the profiles.')
+await page.screenshot({ path: join(out, 'cutlist-mobile-profiles.png'), fullPage: false })
+await page.getByRole('link', { name: 'Jobs', exact: true }).click()
+await page.waitForURL((url) => url.pathname === '/')
+await page.locator('.job-tab .tab-main').first().waitFor()
 
 console.log(`screenshots: ${out}`)
 await browser.close()

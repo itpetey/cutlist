@@ -183,6 +183,13 @@ button {
   min-width: 0;
 }
 
+/* The brand is also the way home from any page. */
+a.brand {
+  color: inherit;
+  text-decoration: none;
+  border-radius: 9px;
+}
+
 .logo {
   display: block;
   flex: none;
@@ -221,6 +228,53 @@ button {
   align-items: center;
   gap: 10px;
   min-width: 0;
+}
+
+/* --------------------------------------------------------- main navigation */
+
+.main-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 8px;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+}
+
+.nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.nav-link:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.nav-link.active {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.nav-link svg {
+  flex: none;
+}
+
+/* A link that is only a link, inside a sentence. */
+.text-link {
+  color: var(--accent-strong);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .project-switcher {
@@ -536,6 +590,11 @@ button {
 .ghost.small {
   padding: 6px 10px;
   font-size: 11.5px;
+}
+
+a.ghost {
+  text-decoration: none;
+  color: inherit;
 }
 
 .icon-btn {
@@ -1816,6 +1875,12 @@ button {
   color: var(--good);
 }
 
+/* The status text gives way; the button keeps to one line. */
+.save-line .ghost {
+  flex: none;
+  white-space: nowrap;
+}
+
 .save-dot {
   width: 7px;
   height: 7px;
@@ -1939,45 +2004,150 @@ button {
   font-size: 11.5px;
 }
 
-/* ---------------------------------------------------------------- stock profiles */
+/* ---------------------------------------------------------------- pages */
 
-.profile-tools {
+.page {
+  max-width: 1480px;
+  margin: 0 auto;
+  padding: 26px 24px 40px;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 16px;
+}
+
+.page-head h1 {
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+
+.page-head p {
+  max-width: 540px;
+  margin: 5px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* ---------------------------------------------------------------- timber profiles */
+
+/* The job’s profile picker; a shade smaller than the setting fields to fit the list. */
+.profile-picker {
+  font-size: 12.5px;
+}
+
+/* What a job cuts from: its profile’s stock, for looking at. */
+.stock-summary {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.stock-summary li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 7px;
-  margin-top: 10px;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  gap: 10px;
+  align-items: baseline;
+  padding: 6px 9px;
+  font-size: 11.5px;
+  background: var(--surface-2);
 }
 
-.profile-tools .field {
-  font-size: 12px;
-}
-
-.stock-profile-save {
-  margin-top: 8px;
-}
-
-.library-section {
-  margin-top: 16px;
-  padding-top: 14px;
+.stock-summary li + li {
   border-top: 1px solid var(--line);
 }
 
-.library-section .section-head {
-  align-items: center;
-  margin-bottom: 6px;
+.stock-summary-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
 }
 
-.library-section h3 {
+.stock-summary li > span:not(.stock-summary-name) {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* The stock rows inside a profile form. */
+.stock-field {
+  margin-top: 14px;
+}
+
+.stock-field .section-head {
+  margin-bottom: 8px;
+}
+
+.stock-field h3 {
   margin: 0;
-  font-size: 13.5px;
+  font-size: 12.5px;
   font-weight: 660;
 }
 
-.section-note {
-  margin: 0 0 10px;
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--muted);
+.profiles-body {
+  max-width: 760px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.profiles-body .save-line {
+  margin: 6px 0 0;
+}
+
+.profile-card {
+  padding: 15px 16px 14px;
+}
+
+.profile-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.span-two {
+  grid-column: 1 / -1;
+}
+
+.profile-form .helper {
+  margin-top: 8px;
+}
+
+.profile-form .save-as-actions {
+  margin-top: 10px;
+}
+
+/* Editing in place: the row opens up to hold the form. */
+.profile-row.editing {
+  display: block;
+  padding: 10px 12px;
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.modal.narrow {
+  width: min(440px, 100%);
+}
+
+.new-job-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 6px;
+}
+
+.new-job-fields .helper {
+  margin: 0;
 }
 
 /* ---------------------------------------------------------------- responsive */
@@ -2016,15 +2186,16 @@ button {
   .effort {
     max-width: 280px;
   }
+
+  /* The navigation takes the tagline’s place until there is room for both. */
+  .brand-tag {
+    display: none;
+  }
 }
 
 @media (max-width: 720px) {
   .topbar-inner {
     padding: 8px 14px;
-  }
-
-  .brand-tag {
-    display: none;
   }
 
   .topbar-actions {
@@ -2039,6 +2210,38 @@ button {
 
   .topbar-actions .primary svg {
     display: none;
+  }
+
+  /* Room is short on a phone: the profiles link is its icon alone, and "Jobs"
+     only shows as the way back from the profiles page. */
+  .main-nav {
+    margin-left: 0;
+    padding-left: 8px;
+  }
+
+  .nav-link {
+    padding: 6px 8px;
+  }
+
+  .nav-long {
+    display: none;
+  }
+
+  .nav-link.jobs.active {
+    display: none;
+  }
+
+  .back-link {
+    display: none;
+  }
+
+  .page {
+    padding: 16px 14px 32px;
+  }
+
+  .page-head {
+    flex-direction: column;
+    gap: 12px;
   }
 
   .workspace-bar {

@@ -10,14 +10,14 @@ Most cut-list calculators minimise waste only. Cutlist prices every stock piece 
 
 ## Features
 
-- Stock rows with length, **price per piece**, and an optional quantity limit (blank = unlimited).
+- Timber profiles hold the stock: lengths with **price per piece**, and an optional quantity limit (blank = unlimited).
 - Parts with labels, lengths and quantities.
 - Kerf / blade width, left and right end trims, and a minimum reusable offcut.
 - Exact branch-and-bound search over cutting patterns.
 - **Named projects.** The switcher in the header opens a project manager: save the open tabs as a project, switch between projects, rename, duplicate or delete them. The active project auto-saves, so everything is restored after a reload or browser restart.
-- **Multiple job tabs per project.** Each tab keeps its own stock, parts, settings, results and price/waste view. Add, rename (double-click), duplicate and close jobs.
-- **Stock profiles.** Save a job's stock rows as a named list (a supplier's prices, the offcuts in the shed) and load it into any job. Loading copies the rows, so the job keeps its own prices.
-- **Server sync.** Projects and stock profiles save to the browser first and also sync to a small server, so they follow you between browsers and devices. Work offline and the changes sync when the server is back. Run it with Docker or `npm start`.
+- **Multiple job tabs per project.** Each tab keeps its own parts, settings, results and price/waste view, and cuts from the timber profile it selects. Add, rename (double-click), duplicate and close jobs.
+- **Timber profiles.** Each job cuts from the stock of one timber profile: its size (thickness, width, species) and the lengths and prices it can be bought in. Keep profiles on the **Timber profiles** page, pick one when you add a job, and change it at any time. Editing a profile updates every job that uses it.
+- **Server sync.** Projects and timber profiles save to the browser first and also sync to a small server, so they follow you between browsers and devices. Work offline and the changes sync when the server is back. Run it with Docker or `npm start`.
 - **Parallel Solve all.** Solves every stale or unsolved tab at once, with a small CPU-aware concurrency limit and per-tab progress dots.
 - **Explicit saving too.** Everything auto-saves continuously and the project manager has **Save now** plus a saved-at indicator.
 - **Proven optimal** badge when the search completes; honest **best found** status otherwise.
@@ -36,9 +36,9 @@ npm run build      # type-check and production build
 npm run preview    # serve the production build
 ```
 
-The app opens with a sample shelving job already solved. Press **Optimise** after editing, use **+** for a blank job, or **Sample job** to add another sample tab.
+The app opens with a blank job. Add a timber profile with the stock you can buy (the job's panel offers the way there), select it for the job, add the parts you need, then press **Optimise**. Use **+** for another job; it asks which timber profile the job cuts for.
 
-Everything saves to the browser on its own. To also keep projects and stock profiles on a server, see [Running with Docker](#running-with-docker).
+Everything saves to the browser on its own. To also keep projects and timber profiles on a server, see [Running with Docker](#running-with-docker).
 
 ## Why price optimisation is different
 
@@ -48,7 +48,7 @@ Choosing the cheapest *per metre* stock is not the same as choosing the cheapest
 - cheap limited stock (offcuts) versus an unlimited length
 - the extra material a lower price may cost you
 
-The **Price vs waste** card shows both plans and the trade-off. For the sample job:
+The **Price vs waste** card shows both plans and the trade-off. For example, for a shelving job that can be cut either from four cheap 1.2 m offcuts or from full-length boards:
 
 | Plan | Price | Waste |
 | --- | ---: | ---: |
@@ -69,21 +69,34 @@ Click the project name in the header to open the project manager. A project is a
 - Every project's tabs, inputs and solved plans are restored after a reload or browser restart.
 - The previous single workspace (`cutlist.workspace.v1`, and before that `cutlist.job.v1`) is migrated into **Project 1** on first load.
 
-Projects and stock profiles are saved to browser `localStorage` first, so the app works on its own. When the sync server is running (see [Running with Docker](#running-with-docker)) they sync to it as well; the manager shows whether it is in use and the footer says so. If the solved plans make the browser storage too large, the jobs and tabs are still saved and a warning appears in the manager; the server keeps solved plans in full.
+Projects and timber profiles are saved to browser `localStorage` first, so the app works on its own. When the sync server is running (see [Running with Docker](#running-with-docker)) they sync to it as well; the manager shows whether it is in use and the footer says so. If the solved plans make the browser storage too large, the jobs and tabs are still saved and a warning appears in the manager; the server keeps solved plans in full.
 
 ### Sync in detail
 
-- Each project and stock profile is one record on the server. Only records that changed are sent, and only after the browser copy is saved.
+- Each project and timber profile is one record on the server. Only records that changed are sent, and only after the browser copy is saved.
 - Updates are guarded by a revision: a change is sent with the revision this browser last saw, so two devices cannot silently overwrite each other.
 - If a record was changed elsewhere in the meantime, the server refuses the update. The app keeps the server's version and saves your unsynced copy as a new **“Name (recovered)”** project or profile, so neither version is lost.
 - Changes made while the server is unreachable stay queued in the browser and sync when it is back. Other devices' changes appear the next time the page loads or the network reconnects.
 - Which project is open is a per-browser preference and is not synced.
 
-## Stock profiles
+## Timber profiles
 
-A stock profile is a named stock list. In the **Stock** panel, **Save as profile** stores the job's stock rows under a name, and **Load a stock profile…** replaces the job's stock rows with a copy of a saved profile. Loading is a copy: editing the job afterwards never changes the profile.
+Each job in a project cuts the parts for **one timber size**, such as the 90 × 45 joists of a deck. A timber profile is such a size together with the stock it can be bought in:
 
-The **Stock profiles** list at the bottom of the project manager renames or deletes profiles, and **Save current stock list…** saves the active job's rows as a new one. Profiles sync like projects.
+- its **size**: thickness and width in millimetres, and an optional species or grade;
+- its **stock lengths**: each with a price per piece and an optional quantity (blank = unlimited).
+
+A job keeps no stock of its own. It selects a profile and is cut from that profile's stock, so the lengths and prices are entered once per size:
+
+- The **Timber profiles** page (`/timber-profiles`, reached from the header on any page) lists them. **New timber profile** adds one; its name follows the size and species you type ("90 × 45 Pine MGP10") until you give it a name of your own. **Edit** changes one in place, stock included, and **Delete** removes it after a confirmation that says how many jobs use it.
+- **+** on the job tabs starts a new job by asking for its profile and name. The job is named after its profile to begin with.
+- The job's **Timber profile** section changes the selection at any time, and shows, read-only, the stock the job cuts from.
+- A profile is shared by every job that selects it. Editing its lengths or prices is a change of inputs to all of them: their solved plans are marked stale and are re-optimised from the new stock. A stock item that only one job should use (some offcuts in the shed, say) belongs in a profile of its own.
+- Each profile shows how many jobs, across every project, select it.
+- A job keeps its selection even if its profile is deleted. Its panel then says the profile is gone, and the job has no stock until another is selected.
+- Profiles sync like projects.
+
+Timber profiles replace the earlier **stock profiles**, and the stock table each job used to have. Stock profiles saved before keep their names and stock rows on the new page, with the size left blank until you fill it in. Jobs saved before keep their parts and settings; their stock rows are not carried over, so each needs a profile selected before it can be solved again.
 
 ## Running with Docker
 
@@ -91,7 +104,7 @@ The **Stock profiles** list at the bottom of the project manager renames or dele
 docker compose up --build     # http://localhost:8787
 ```
 
-The image builds the app and runs a dependency-free Node server that serves it and stores projects and stock profiles in a SQLite file inside the `cutlist-data` volume. The file survives `docker compose restart`, `stop` and `down`; use `docker compose down -v` to erase it.
+The image builds the app and runs a dependency-free Node server that serves it and stores projects and timber profiles in a SQLite file inside the `cutlist-data` volume. The file survives `docker compose restart`, `stop` and `down`; use `docker compose down -v` to erase it.
 
 Without Docker:
 
@@ -118,7 +131,7 @@ The API has **no authentication**; it is meant for a trusted network. Put it beh
 
 The strip under the header is a set of workspace tabs for the **active project**. Each tab owns a complete job and its result:
 
-- **+** creates a blank tab.
+- **+** adds a job: a dialog asks for its timber profile (see [Timber profiles](#timber-profiles)) and its name. The name starts as the profile's; a job can also start with no profile.
 - **Duplicate** copies the active job and its solved plan; edit the copy's prices or quantities and optimise it to compare.
 - Double-click a tab name, or use **Rename**, to rename it.
 - **Solve all (n)** runs every tab whose inputs have changed or that has never been solved. Jobs run in parallel with a concurrency limit based on the CPU (normally two at a time, each solving price and waste together).
@@ -169,9 +182,10 @@ npm test
 - Fixed cases cover objective selection, reusable-offcut preference, kerf accounting, trims, stock limits, invalid parts and parts that are too long.
 - `src/lib/job.test.ts` checks that the canonical job key survives save/reload and changes when inputs change, so tabs do not lose their plans on reload.
 - `src/lib/projects.test.ts` checks project save/restore, migration of the previous workspace into Project 1, solved-plan persistence and copy-isolation of tab ids.
-- `src/lib/stockProfiles.test.ts` checks stock profile save/restore, normalisation and that applying a profile copies its rows.
+- `src/lib/timberProfiles.test.ts` checks timber profile save/restore and normalisation, their stock rows, the carry-over from the earlier stock profiles, and the count of jobs using each profile.
+- `src/lib/workspace.test.ts` checks that each job keeps its selected profile through a save and reload, that a job is cut from its profile's stock and keeps none of its own, when a solved plan counts as stale, and how new jobs are named.
 - `src/lib/remote.test.ts` drives the sync engine against a fake server: start-up reconcile, offline queues, revision conflicts and recovery copies, lost replies, and edits or deletions made while a sync is running.
-- `server/index.test.ts` runs the real server over HTTP against a temporary database: the API contract, validation, preconditions, access rules, static serving and persistence across a restart.
+- `server/index.test.ts` runs the real server over HTTP against a temporary database: the API contract, validation, preconditions, access rules, static serving, persistence across a restart, and the rename of the old stock-profiles table.
 
 Browser smoke test (needs Chrome and a running app):
 
@@ -180,7 +194,7 @@ npm run dev                        # or: npm start, or Docker
 node scripts/check.mjs             # BASE_URL=... CHROME_PATH=... also accepted
 ```
 
-It covers solving, tabs, projects and stock profiles, and reloads to check persistence. Pass `EXPECT_SERVER=1` to also require that the server is syncing, as with Docker or `npm start`.
+It covers typing a job, solving, tabs, projects and timber profiles, and reloads to check persistence. Pass `EXPECT_SERVER=1` to also require that the server is syncing, as with Docker or `npm start`.
 
 Two-device sync check (needs Chrome and an **empty** server, e.g. right after `docker compose down -v && docker compose up -d`):
 
@@ -200,16 +214,17 @@ node scripts/bench-wasm.mjs
 
 ```
 src/
-  App.tsx                 app state, workers, persistence, sync wiring
-  components/             inputs, results, board bars, workspace tabs, project manager, stock profiles, icons
+  main.tsx               mounts the app in its router
+  App.tsx                app state, workers, persistence, sync wiring, and the two pages' wiring
+  components/            inputs, results, board bars, workspace tabs, project manager, new-job dialog, timber profiles page, stock rows, shared header and footer, icons
   lib/
     solverTypes.ts        shared wire types for the WASM solver
     solver.worker.ts      loads WASM and runs it off the main thread
     projects.ts           project library, persistence and migration
-    stockProfiles.ts      stock profiles and their browser persistence
+    timberProfiles.ts     timber profiles, the jobs using them, and their browser persistence
     remote.ts             sync engine, server API client and pending-change state
     workspace.ts          job tabs and workspace normalisation
-    job.ts                rows, sample data, unit conversion
+    job.ts                rows, defaults, unit conversion
     format.ts             mm / m / AUD formatting
     planText.ts           copyable plan text
     *.test.ts             correctness tests
@@ -228,7 +243,7 @@ docker-compose.yml        app on :8787 with a named data volume
 ## Not included (yet)
 
 - Mitre/angle cuts, sheet cutting or circle packing.
-- Multi-material grouping in one job (use separate jobs).
+- Multi-material grouping in one job (each job is one timber profile; use one job per size).
 - Accounts: the sync server has no login and keeps one shared library for everyone who can reach it.
 - Import/export of project files.
 - Currency selection (AUD is fixed in the UI; prices are currency-agnostic internally).

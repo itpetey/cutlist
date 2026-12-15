@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { blankWorkspace, type Project } from './projects'
-import type { StockProfile } from './stockProfiles'
+import type { TimberProfile } from './timberProfiles'
 import {
   RemoteError,
   createHttpApi,
@@ -27,9 +27,12 @@ const project = (id: string, name = id, createdAt = 1): Project => ({
   updatedAt: createdAt,
 })
 
-const profile = (id: string, name = id, createdAt = 1): StockProfile => ({
+const profile = (id: string, name = id, createdAt = 1): TimberProfile => ({
   id,
   name,
+  thickness: 90,
+  width: 45,
+  species: 'Pine MGP10',
   stocks: [],
   createdAt,
   updatedAt: createdAt,
@@ -39,7 +42,7 @@ const profile = (id: string, name = id, createdAt = 1): StockProfile => ({
 function fakeServer() {
   const records: Record<Kind, Map<string, RemoteDoc>> = {
     projects: new Map(),
-    stockProfiles: new Map(),
+    timberProfiles: new Map(),
   }
   const calls: string[] = []
   let offline = false
@@ -52,7 +55,7 @@ function fakeServer() {
     },
     async state(): Promise<RemoteState> {
       if (offline) throw down()
-      return { projects: [...records.projects.values()], stockProfiles: [...records.stockProfiles.values()] }
+      return { projects: [...records.projects.values()], timberProfiles: [...records.timberProfiles.values()] }
     },
     async put(kind, doc, precondition) {
       calls.push(`PUT ${kind}:${doc.id} ${JSON.stringify(precondition)}`)
@@ -85,7 +88,7 @@ function fakeServer() {
     },
     state: (): RemoteState => ({
       projects: [...records.projects.values()],
-      stockProfiles: [...records.stockProfiles.values()],
+      timberProfiles: [...records.timberProfiles.values()],
     }),
   }
 }
@@ -119,7 +122,7 @@ afterEach(() => {
 
 function harness(options: HarnessOptions = {}): Harness {
   const server = options.server ?? fakeServer()
-  const local: LocalSnapshot = { projects: [], stockProfiles: [] }
+  const local: LocalSnapshot = { projects: [], timberProfiles: [] }
   let saved: SyncState = structuredClone(options.state ?? emptySyncState())
   const statuses: SyncStatus[] = []
   const conflicts: ConflictInfo[] = []
@@ -149,13 +152,13 @@ function harness(options: HarnessOptions = {}): Harness {
     // The app replaces its state with what it is handed.
     onReconciled: (snapshot) => {
       local.projects = snapshot.projects
-      local.stockProfiles = snapshot.stockProfiles
+      local.timberProfiles = snapshot.timberProfiles
     },
     onConflict: (info) => conflicts.push(info),
     makeRecovery: (kind, doc, name) =>
       kind === 'projects'
         ? { ...(doc as Project), id: `${doc.id}-recovered`, name, createdAt: 2 }
-        : { ...(doc as StockProfile), id: `${doc.id}-recovered`, name },
+        : { ...(doc as TimberProfile), id: `${doc.id}-recovered`, name },
     isPlaceholder: options.isPlaceholder,
     flushDelayMs: 0,
     retryDelaysMs: options.retryDelaysMs ?? [5],
@@ -175,10 +178,10 @@ const last = <T,>(items: T[]): T => items[items.length - 1]
 const names = (docs: LocalDoc[]) => docs.map((doc) => doc.name).sort()
 const withState = (patch: {
   projects?: { upsert?: string[]; delete?: string[]; revisions?: Record<string, number> }
-  stockProfiles?: { upsert?: string[]; delete?: string[]; revisions?: Record<string, number> }
+  timberProfiles?: { upsert?: string[]; delete?: string[]; revisions?: Record<string, number> }
 }): SyncState => {
   const state = emptySyncState()
-  for (const kind of ['projects', 'stockProfiles'] as Kind[]) {
+  for (const kind of ['projects', 'timberProfiles'] as Kind[]) {
     const entry = patch[kind]
     if (!entry) continue
     state.pending[kind] = { upsert: entry.upsert ?? [], delete: entry.delete ?? [] }
@@ -191,22 +194,22 @@ describe('start-up reconcile', () => {
   it('pushes what only the browser has and adopts what only the server has', async () => {
     const server = fakeServer()
     server.seed('projects', project('s1', 'From server', 0))
-    server.seed('stockProfiles', profile('ls1', 'Server list'))
+    server.seed('timberProfiles', profile('ls1', 'Server size'))
     const h = harness({ server })
     h.local.projects = [project('b1', 'From browser', 1)]
-    h.local.stockProfiles = [profile('lb1', 'Browser list')]
+    h.local.timberProfiles = [profile('lb1', 'Browser size')]
 
     await h.engine.start()
 
     expect(server.calls).toEqual([
       'PUT projects:b1 {"ifNoneMatch":true}',
-      'PUT stockProfiles:lb1 {"ifNoneMatch":true}',
+      'PUT timberProfiles:lb1 {"ifNoneMatch":true}',
     ])
     expect(names(server.state().projects)).toEqual(['From browser', 'From server'])
-    expect(names(server.state().stockProfiles)).toEqual(['Browser list', 'Server list'])
+    expect(names(server.state().timberProfiles)).toEqual(['Browser size', 'Server size'])
     // Merged and ordered by creation time.
     expect(h.local.projects.map((p) => p.id)).toEqual(['s1', 'b1'])
-    expect(h.local.stockProfiles.map((p) => p.id)).toEqual(['lb1', 'ls1'])
+    expect(h.local.timberProfiles.map((p) => p.id)).toEqual(['lb1', 'ls1'])
     expect(last(h.statuses())).toMatchObject({ mode: 'server', pending: 0, busy: false, warning: null })
     expect(h.saved().revisions.projects).toEqual({ b1: 1, s1: 1 })
   })
@@ -286,21 +289,21 @@ describe('start-up reconcile', () => {
     expect(h.saved().revisions.projects).toEqual({ p1: 2, 'p1-recovered': 1 })
   })
 
-  it('recovers stock profiles the same way', async () => {
+  it('recovers timber profiles the same way', async () => {
     const server = fakeServer()
-    server.seed('stockProfiles', profile('l1', 'Newer list'), 3)
+    server.seed('timberProfiles', profile('l1', 'Newer profile'), 3)
     const h = harness({
       server,
-      state: withState({ stockProfiles: { upsert: ['l1'], revisions: { l1: 2 } } }),
+      state: withState({ timberProfiles: { upsert: ['l1'], revisions: { l1: 2 } } }),
     })
-    h.local.stockProfiles = [profile('l1', 'My list')]
+    h.local.timberProfiles = [profile('l1', 'My profile')]
 
     await h.engine.start()
 
     expect(h.conflicts()).toEqual([
-      { kind: 'stockProfiles', name: 'My list', recoveryName: 'My list (recovered)' },
+      { kind: 'timberProfiles', name: 'My profile', recoveryName: 'My profile (recovered)' },
     ])
-    expect(names(h.local.stockProfiles)).toEqual(['My list (recovered)', 'Newer list'])
+    expect(names(h.local.timberProfiles)).toEqual(['My profile (recovered)', 'Newer profile'])
   })
 
   it('gives a second recovery a distinct name', async () => {
@@ -315,12 +318,12 @@ describe('start-up reconcile', () => {
     expect(h.conflicts()[0].recoveryName).toBe('Plan (recovered) 2')
   })
 
-  it('lets the untouched sample of a first visit give way to the server’s projects', async () => {
+  it('lets the untouched starter project of a first visit give way to the server’s projects', async () => {
     const server = fakeServer()
     server.seed('projects', project('real', 'Real work'))
-    const sample = project('sample', 'Project 1')
+    const starter = project('starter', 'Project 1')
     const h = harness({ server, isPlaceholder: (_kind, doc) => doc.name === 'Project 1' })
-    h.local.projects = [sample]
+    h.local.projects = [starter]
 
     await h.engine.start()
 
@@ -329,44 +332,44 @@ describe('start-up reconcile', () => {
     expect(server.state().projects.map((p) => p.id)).toEqual(['real'])
   })
 
-  it('uploads the sample once it has been edited', async () => {
+  it('uploads the starter project once it has been edited', async () => {
     const server = fakeServer()
     server.seed('projects', project('real', 'Real work'))
     const h = harness({ server, isPlaceholder: (_kind, doc) => doc.name === 'Project 1' })
-    h.local.projects = [project('sample', 'Project 1', 1), project('mine', 'Started here')]
+    h.local.projects = [project('starter', 'Project 1', 1), project('mine', 'Started here')]
 
     await h.engine.start()
 
-    expect(server.calls).toEqual(['PUT projects:sample {"ifNoneMatch":true}', 'PUT projects:mine {"ifNoneMatch":true}'])
-    expect(h.local.projects.map((p) => p.id)).toEqual(['mine', 'real', 'sample'])
+    expect(server.calls).toEqual(['PUT projects:starter {"ifNoneMatch":true}', 'PUT projects:mine {"ifNoneMatch":true}'])
+    expect(h.local.projects.map((p) => p.id)).toEqual(['mine', 'real', 'starter'])
   })
 
-  it('uploads the sample if it was edited before the sync ran', async () => {
+  it('uploads the starter project if it was edited before the sync ran', async () => {
     const server = fakeServer()
     server.seed('projects', project('real', 'Real work'))
-    const sample = project('sample', 'Project 1')
+    const starter = project('starter', 'Project 1')
     const h = harness({
       server,
       isPlaceholder: (_kind, doc) => doc.name === 'Project 1',
       afterState: () => {
-        // The user starts typing into the sample while the request is running.
-        h.local.projects = [{ ...sample, name: 'Kitchen' }]
+        // The user starts typing into the starter job while the request is running.
+        h.local.projects = [{ ...starter, name: 'Kitchen' }]
       },
     })
-    h.local.projects = [sample]
+    h.local.projects = [starter]
 
     await h.engine.start()
 
-    expect(server.calls).toEqual(['PUT projects:sample {"ifNoneMatch":true}'])
+    expect(server.calls).toEqual(['PUT projects:starter {"ifNoneMatch":true}'])
     expect(h.local.projects.map((p) => p.name)).toEqual(['Real work', 'Kitchen'])
     expect(server.state().projects.map((p) => p.name).sort()).toEqual(['Kitchen', 'Real work'])
   })
 
-  it('keeps a sample the user starts editing while the sync is sending', async () => {
+  it('keeps a starter project the user starts editing while the sync is sending', async () => {
     const server = fakeServer()
     server.seed('projects', project('real', 'Real work'))
     server.seed('projects', project('gone', 'Deleted offline'))
-    const sample = project('sample', 'Project 1')
+    const starter = project('starter', 'Project 1')
     const h = harness({
       server,
       state: withState({ projects: { delete: ['gone'], revisions: { gone: 1 } } }),
@@ -377,25 +380,25 @@ describe('start-up reconcile', () => {
           ...api,
           remove: async (...args: Parameters<RemoteApi['remove']>) => {
             const result = await remove(...args)
-            // The user starts typing into the sample while the delete is in flight.
-            h.local.projects = [{ ...sample, name: 'Kitchen' }]
+            // The user starts typing into the starter job while the delete is in flight.
+            h.local.projects = [{ ...starter, name: 'Kitchen' }]
             return result
           },
         }
       },
     })
-    h.local.projects = [sample]
+    h.local.projects = [starter]
 
     await h.engine.start()
 
     expect(server.calls).toEqual(['DELETE projects:gone'])
     expect(h.local.projects.map((p) => p.name)).toEqual(['Real work', 'Kitchen'])
     // Too late for this pass; it is queued and goes out with the next flush.
-    expect(h.saved().pending.projects.upsert).toEqual(['sample'])
+    expect(h.saved().pending.projects.upsert).toEqual(['starter'])
 
     await h.engine.flush()
 
-    expect(server.calls[1]).toBe('PUT projects:sample {"ifNoneMatch":true}')
+    expect(server.calls[1]).toBe('PUT projects:starter {"ifNoneMatch":true}')
     expect(server.state().projects.map((p) => p.name).sort()).toEqual(['Kitchen', 'Real work'])
   })
 
@@ -649,7 +652,7 @@ describe('after start-up', () => {
     const server = fakeServer()
     const h = harness({ server })
     h.local.projects = [project('p1'), project('p2')]
-    h.local.stockProfiles = [profile('l1')]
+    h.local.timberProfiles = [profile('l1')]
     await h.engine.start()
     server.calls.length = 0
     return { server, h }
@@ -683,16 +686,16 @@ describe('after start-up', () => {
   it('sends a delete when a synced record is removed', async () => {
     const { server, h } = await online()
     h.local.projects = [h.local.projects[0]]
-    h.local.stockProfiles = []
+    h.local.timberProfiles = []
     h.engine.localChanged()
 
     expect(h.saved().pending.projects.delete).toEqual(['p2'])
-    expect(h.saved().pending.stockProfiles.delete).toEqual(['l1'])
+    expect(h.saved().pending.timberProfiles.delete).toEqual(['l1'])
     await h.engine.flush()
 
-    expect(server.calls).toEqual(['DELETE projects:p2', 'DELETE stockProfiles:l1'])
+    expect(server.calls).toEqual(['DELETE projects:p2', 'DELETE timberProfiles:l1'])
     expect(server.state().projects.map((p) => p.id)).toEqual(['p1'])
-    expect(server.state().stockProfiles).toEqual([])
+    expect(server.state().timberProfiles).toEqual([])
     expect(h.saved().revisions.projects).toEqual({ p1: 1 })
   })
 
@@ -791,7 +794,28 @@ describe('sync state', () => {
     })
     expect(state.pending.projects).toEqual({ upsert: ['a', 'b'], delete: ['c', 'd'] })
     expect(state.revisions.projects).toEqual({ a: 2, e: 3 })
-    expect(state.pending.stockProfiles).toEqual({ upsert: [], delete: [] })
+    expect(state.pending.timberProfiles).toEqual({ upsert: [], delete: [] })
+  })
+
+  it('reads state saved while profiles were still stock profiles', () => {
+    // An app that predates timber profiles kept their queue under the old name.
+    const state = normaliseSyncState({
+      pending: {
+        projects: { upsert: ['a'] },
+        stockProfiles: { upsert: ['l1'], delete: ['l2'] },
+      },
+      revisions: { stockProfiles: { l1: 2 } },
+    })
+
+    expect(state.pending.projects.upsert).toEqual(['a'])
+    expect(state.pending.timberProfiles).toEqual({ upsert: ['l1'], delete: ['l2'] })
+    expect(state.revisions.timberProfiles).toEqual({ l1: 2 })
+
+    // The current name wins when a save holds both.
+    const both = normaliseSyncState({
+      pending: { timberProfiles: { upsert: ['new'] }, stockProfiles: { upsert: ['old'] } },
+    })
+    expect(both.pending.timberProfiles.upsert).toEqual(['new'])
   })
 
   it('starts empty for anything unreadable', () => {
@@ -814,7 +838,7 @@ describe('http api', () => {
     const api = createHttpApi()
 
     await api.put('projects', project('p1'), { ifMatch: 3 })
-    await api.put('stockProfiles', profile('l1'), { ifNoneMatch: true })
+    await api.put('timberProfiles', profile('l1'), { ifNoneMatch: true })
     await api.remove('projects', 'p 1')
     await api.health()
 
@@ -823,7 +847,7 @@ describe('http api', () => {
       init: { method: 'PUT', headers: { 'If-Match': '"3"', 'Content-Type': 'application/json' } },
     })
     expect(calls[1]).toMatchObject({
-      url: '/api/stock-profiles/l1',
+      url: '/api/timber-profiles/l1',
       init: { method: 'PUT', headers: { 'If-None-Match': '*' } },
     })
     expect(calls[2]).toMatchObject({ url: '/api/projects/p%201', init: { method: 'DELETE' } })
@@ -838,7 +862,7 @@ describe('http api', () => {
 
     const huge = profile('l1', 'x'.repeat(16 * 1024 * 1024))
 
-    await expect(api.put('stockProfiles', huge, { ifNoneMatch: true })).rejects.toMatchObject({
+    await expect(api.put('timberProfiles', huge, { ifNoneMatch: true })).rejects.toMatchObject({
       status: 413,
       transient: false,
     })

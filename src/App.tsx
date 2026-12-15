@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Navigate, Route, Routes, useNavigate } from 'react-router'
+import { AppFooter } from './components/AppFooter'
+import { AppHeader } from './components/AppHeader'
 import { InputPanel } from './components/InputPanel'
+import { NewJobDialog } from './components/NewJobDialog'
 import { ProjectsDialog } from './components/ProjectsDialog'
 import { Results } from './components/Results'
+import { TimberProfilesPage } from './components/TimberProfilesPage'
 import { WorkspaceTabs } from './components/WorkspaceTabs'
-import { BoltIcon, ChevronDownIcon, FolderIcon, Logo, StopIcon } from './components/icons'
-import { blankJob, buildSolverInput, jobKey, sampleJob, uid, type Job } from './lib/job'
+import { BoltIcon, ChevronDownIcon, FolderIcon, StopIcon } from './components/icons'
+import { blankJob, buildSolverInput, jobKey, uid, type Job } from './lib/job'
 import type { Objective, SolveResult, SolverInput, SolverWorkerReply } from './lib/solverTypes'
 import {
   blankWorkspace,
@@ -29,25 +34,26 @@ import {
   type SyncStatus,
 } from './lib/remote'
 import {
-  applyStockProfile,
-  createStockProfile,
-  loadStockProfiles,
-  nextStockProfileName,
-  normaliseStockProfiles,
-  saveStockProfiles,
-  stockProfileSummaries,
-  stocksFromJob,
-  uniqueStockProfileName,
-  type StockProfile,
-} from './lib/stockProfiles'
+  cleanTimberProfileFields,
+  createTimberProfile,
+  loadTimberProfiles,
+  normaliseTimberProfiles,
+  profileJobCounts,
+  saveTimberProfiles,
+  timberProfileSummaries,
+  uniqueTimberProfileName,
+  type TimberProfile,
+  type TimberProfileFields,
+} from './lib/timberProfiles'
 import {
   cloneJob,
   copyName,
   createTab,
+  effectiveJob,
   isTabSolved,
   isTabStale,
-  nextJobName,
-  nextSampleName,
+  newJobName,
+  MAX_TAB_NAME,
   type JobTab,
   type Workspace,
 } from './lib/workspace'
@@ -107,43 +113,46 @@ function errorMessage(reason: unknown): string {
 
 /**
  * What the user typed into a project, without solve results. Used to tell the
- * untouched sample of a first visit apart from real work: merely solving the
- * sample does not make it worth uploading next to the server's projects.
+ * untouched starter project of a first visit apart from real work: until the
+ * user types something into it, it gives way to the server's projects instead
+ * of being uploaded next to them.
  */
 function inputsFingerprint(project: Project): string {
   return JSON.stringify([
     project.name,
     project.workspace.activeTabId,
-    project.workspace.tabs.map((tab) => [tab.id, tab.name, tab.job]),
+    project.workspace.tabs.map((tab) => [tab.id, tab.name, tab.profileId, tab.job]),
   ])
 }
 
 export function App() {
+  const navigate = useNavigate()
   const initialRef = useRef<{
     library: ProjectLibrary
-    profiles: StockProfile[]
-    /** Serialised projects on a first visit, while they are still the untouched sample. */
-    sample: Map<string, string> | null
+    profiles: TimberProfile[]
+    /** Serialised projects on a first visit, while the user has typed nothing into them. */
+    starter: Map<string, string> | null
   } | null>(null)
   if (!initialRef.current) {
     const library = loadProjects()
     initialRef.current = {
       library,
-      profiles: loadStockProfiles(),
-      // Without a saved library this is the auto-created sample. Until its
-      // inputs are edited or it is synced, it gives way to the projects
+      profiles: loadTimberProfiles(),
+      // Without a saved library this is the auto-created blank project. Until
+      // its inputs are edited or it is synced, it gives way to the projects
       // already on the server.
-      sample: hasSavedProjects()
+      starter: hasSavedProjects()
         ? null
         : new Map(library.projects.map((project) => [project.id, inputsFingerprint(project)])),
     }
   }
 
   const [library, setLibrary] = useState<ProjectLibrary>(initialRef.current.library)
-  const [profiles, setProfiles] = useState<StockProfile[]>(initialRef.current.profiles)
+  const [profiles, setProfiles] = useState<TimberProfile[]>(initialRef.current.profiles)
   const [solvingIds, setSolvingIds] = useState<Set<string>>(new Set())
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [projectsOpen, setProjectsOpen] = useState(false)
+  const [newJobOpen, setNewJobOpen] = useState(false)
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null)
   const [storageWarning, setStorageWarning] = useState<string | null>(null)
   const [sync, setSync] = useState<SyncStatus>({
@@ -167,11 +176,11 @@ export function App() {
 
   const engineRef = useRef<SyncEngine | null>(null)
   if (!engineRef.current) {
-    // The untouched sample of a first visit, if any, until the first sync settles it.
-    const sampleState = { untouched: initialRef.current.sample }
-    const adopt = (snapshot: { projects: Project[]; stockProfiles: StockProfile[] }) => {
-      // Whatever happened to the sample, it is settled now and must not be dropped later.
-      sampleState.untouched = null
+    // The untouched starter of a first visit, if any, until the first sync settles it.
+    const starterState = { untouched: initialRef.current.starter }
+    const adopt = (snapshot: { projects: Project[]; timberProfiles: TimberProfile[] }) => {
+      // Whatever happened to the starter, it is settled now and must not be dropped later.
+      starterState.untouched = null
       // Update the refs first: the engine may read them for its very next step.
       const activeProjectId = snapshot.projects.some(
         (project) => project.id === libraryRef.current.activeProjectId,
@@ -179,13 +188,13 @@ export function App() {
         ? libraryRef.current.activeProjectId
         : (snapshot.projects[0]?.id ?? '')
       libraryRef.current = { activeProjectId, projects: snapshot.projects }
-      profilesRef.current = snapshot.stockProfiles
+      profilesRef.current = snapshot.timberProfiles
       setLibrary(libraryRef.current)
-      setProfiles(snapshot.stockProfiles)
+      setProfiles(snapshot.timberProfiles)
     }
     engineRef.current = createSyncEngine({
       api: createHttpApi(),
-      getLocal: () => ({ projects: libraryRef.current.projects, stockProfiles: profilesRef.current }),
+      getLocal: () => ({ projects: libraryRef.current.projects, timberProfiles: profilesRef.current }),
       loadState: loadSyncState,
       saveState: saveSyncState,
       normalise: (snapshot) => ({
@@ -194,10 +203,10 @@ export function App() {
             activeProjectId: snapshot.projects[0]?.id ?? '',
             projects: snapshot.projects,
           })?.projects ?? snapshot.projects,
-        stockProfiles: normaliseStockProfiles(snapshot.stockProfiles) ?? [],
+        timberProfiles: normaliseTimberProfiles(snapshot.timberProfiles) ?? [],
       }),
       isPlaceholder: (kind, doc) => {
-        const untouched = sampleState.untouched
+        const untouched = starterState.untouched
         return (
           kind === 'projects' &&
           untouched !== null &&
@@ -214,7 +223,7 @@ export function App() {
       makeRecovery: (_kind, doc, name) =>
         'workspace' in doc
           ? createProject(name, cloneWorkspaceForProject(doc.workspace))
-          : createStockProfile(name, doc.stocks),
+          : createTimberProfile({ ...doc, name }),
     })
   }
   const engine = engineRef.current
@@ -229,17 +238,32 @@ export function App() {
 
   const anySolving = solvingIds.size > 0
   const activeSolving = activeTab ? solvingIds.has(activeTab.id) : false
-  const activeStale = activeTab ? isTabStale(activeTab) : false
   const activeError = activeTab ? (errors[activeTab.id] ?? null) : null
+
+  // A job is solved, and judged current, with the stock of its profile.
+  const profileById = useMemo(
+    () => Object.fromEntries(profiles.map((profile) => [profile.id, profile])),
+    [profiles],
+  )
+  const profileOf = useCallback(
+    (tab: JobTab) => (tab.profileId ? profileById[tab.profileId] : undefined),
+    [profileById],
+  )
+  const jobOf = useCallback((tab: JobTab) => effectiveJob(tab, profileOf(tab)), [profileOf])
+  const activeStale = activeTab ? isTabStale(activeTab, profileOf(activeTab)) : false
 
   const runnableCount = useMemo(
     () =>
-      tabs.filter((tab) => hasSomethingToCut(tab.job) && (!isTabSolved(tab) || !!errors[tab.id]))
-        .length,
-    [tabs, errors],
+      tabs.filter(
+        (tab) => hasSomethingToCut(jobOf(tab)) && (!isTabSolved(tab, profileOf(tab)) || !!errors[tab.id]),
+      ).length,
+    [tabs, errors, jobOf, profileOf],
   )
 
-  const summaries = useMemo(() => projectSummaries(library, isTabSolved), [library])
+  const summaries = useMemo(
+    () => projectSummaries(library, (tab) => isTabSolved(tab, profileOf(tab))),
+    [library, profileOf],
+  )
 
   /**
    * All workspace mutations go through this helper so the active project's
@@ -292,9 +316,9 @@ export function App() {
   )
 
   const persist = useCallback(
-    (libraryToSave: ProjectLibrary, profilesToSave: StockProfile[]) => {
+    (libraryToSave: ProjectLibrary, profilesToSave: TimberProfile[]) => {
       const status = saveProjects(libraryToSave)
-      saveStockProfiles(profilesToSave)
+      saveTimberProfiles(profilesToSave)
       if (status !== 'failed') setLastSavedAt(Date.now())
       setStorageWarning(
         status === 'full'
@@ -443,8 +467,10 @@ export function App() {
     }
 
     const todo: SolveItem[] = tabs
-      .filter((tab) => hasSomethingToCut(tab.job) && (!isTabSolved(tab) || !!errors[tab.id]))
-      .map((tab) => ({ id: tab.id, job: tab.job }))
+      .filter(
+        (tab) => hasSomethingToCut(jobOf(tab)) && (!isTabSolved(tab, profileOf(tab)) || !!errors[tab.id]),
+      )
+      .map((tab) => ({ id: tab.id, job: jobOf(tab) }))
     if (todo.length === 0) return
 
     const token = startRun()
@@ -467,7 +493,7 @@ export function App() {
 
     await Promise.all(Array.from({ length: Math.min(concurrency, todo.length) }, () => runner()))
     if (token === runTokenRef.current) setSolvingIds(new Set())
-  }, [tabs, errors, solvingIds, startRun, solveOne, cancelAll])
+  }, [tabs, errors, solvingIds, startRun, solveOne, cancelAll, jobOf, profileOf])
 
   useEffect(() => {
     if (startedRef.current) return
@@ -481,9 +507,9 @@ export function App() {
     const tab =
       project.workspace.tabs.find((candidate) => candidate.id === project.workspace.activeTabId) ??
       project.workspace.tabs[0]
-    if (!tab || isTabSolved(tab)) return
-    if (hasSomethingToCut(tab.job)) void runSingle(tab.id, tab.job, false)
-  }, [runSingle])
+    if (!tab || isTabSolved(tab, profileOf(tab))) return
+    if (hasSomethingToCut(jobOf(tab))) void runSingle(tab.id, jobOf(tab), false)
+  }, [runSingle, jobOf, profileOf])
 
   useEffect(() => {
     const timer = window.setTimeout(() => persist(libraryRef.current, profilesRef.current), 300)
@@ -522,17 +548,29 @@ export function App() {
     setTabs((prev) => prev.map((tab) => (tab.id === activeTab.id ? { ...tab, view } : tab)))
   }
 
-  const addTab = () => {
-    const tab = createTab(blankJob(), nextJobName(tabs))
-    setTabs((prev) => [...prev, tab])
-    setActiveTabId(tab.id)
+  const setActiveProfile = (id: string | null) => {
+    if (!activeTab) return
+    setTabs((prev) => prev.map((tab) => (tab.id === activeTab.id ? { ...tab, profileId: id } : tab)))
   }
 
-  const addSampleTab = () => {
-    const tab = createTab(sampleJob(), nextSampleName(tabs))
+  const openNewJob = () => setNewJobOpen(true)
+
+  /** Names a new job after the profile it selects; the dialog offers it to be edited. */
+  const suggestJobName = useCallback(
+    (profileName: string | null) => newJobName(tabs, profileName),
+    [tabs],
+  )
+
+  const addTab = (profileId: string | null, name: string) => {
+    const tab = createTab(blankJob(), name, profileId)
     setTabs((prev) => [...prev, tab])
     setActiveTabId(tab.id)
-    void runSingle(tab.id, tab.job, true)
+    setNewJobOpen(false)
+  }
+
+  const manageProfiles = () => {
+    setNewJobOpen(false)
+    navigate('/timber-profiles')
   }
 
   const duplicateActive = () => {
@@ -572,7 +610,7 @@ export function App() {
   }
 
   const renameTab = (id: string, name: string) => {
-    const trimmed = name.trim().slice(0, 60)
+    const trimmed = name.trim().slice(0, MAX_TAB_NAME)
     if (!trimmed) return
     setTabs((prev) => prev.map((tab) => (tab.id === id ? { ...tab, name: trimmed } : tab)))
   }
@@ -662,115 +700,105 @@ export function App() {
     void engineRef.current?.flush()
   }, [persist])
 
-  const saveStockProfile = (name: string) => {
-    if (!activeTab) return
-    const stocks = stocksFromJob(activeTab.job)
-    if (stocks.length === 0) return
-    setProfiles((prev) => [...prev, createStockProfile(uniqueStockProfileName(prev, name), stocks)])
+  const createProfile = (fields: TimberProfileFields) => {
+    setProfiles((prev) => [
+      ...prev,
+      createTimberProfile({ ...fields, name: uniqueTimberProfileName(prev, fields.name) }),
+    ])
   }
 
-  const loadStockProfile = (id: string) => {
-    const profile = profiles.find((candidate) => candidate.id === id)
-    if (!profile || !activeTab) return
-    updateActiveJob(applyStockProfile(activeTab.job, profile))
-  }
-
-  const renameStockProfile = (id: string, name: string) => {
-    const trimmed = name.trim().slice(0, 80)
-    if (!trimmed) return
+  const updateProfile = (id: string, fields: TimberProfileFields) => {
     setProfiles((prev) =>
       prev.map((profile) =>
         profile.id === id
-          ? { ...profile, name: uniqueStockProfileName(prev, trimmed, id), updatedAt: Date.now() }
+          ? {
+              ...profile,
+              ...cleanTimberProfileFields({
+                ...fields,
+                name: uniqueTimberProfileName(prev, fields.name, id),
+              }),
+              updatedAt: Date.now(),
+            }
           : profile,
       ),
     )
   }
 
-  const deleteStockProfile = (id: string) => {
+  /**
+   * The jobs that selected the profile keep its id, so their panel can say the
+   * profile is gone and offer another. Nulling it here would re-save every
+   * such project for the sake of a label.
+   */
+  const deleteProfile = (id: string) => {
     const profile = profiles.find((candidate) => candidate.id === id)
     if (!profile) return
-    if (
-      !window.confirm(
-        `Delete the stock profile “${profile.name}”? Jobs that used it keep their own stock rows.`,
-      )
-    ) {
-      return
-    }
+    const used = profileJobCounts(library).get(id) ?? 0
+    const consequence =
+      used === 0
+        ? ''
+        : ` Its ${used} job${used === 1 ? '' : 's'} will have no stock until another profile is selected.`
+    if (!window.confirm(`Delete the timber profile “${profile.name}”?${consequence}`)) return
     setProfiles((prev) => prev.filter((candidate) => candidate.id !== id))
   }
 
-  const profileSummaries = useMemo(() => stockProfileSummaries(profiles), [profiles])
-  const serverMode = sync.mode === 'server'
+  const profileSummaries = useMemo(() => timberProfileSummaries(profiles, library), [profiles, library])
 
-  return (
+  const workspacePage = (
     <>
       <div className="sticky-header">
-        <header className="topbar">
-          <div className="topbar-inner">
-            <div className="brand-group">
-              <div className="brand">
-                <Logo />
-                <div className="brand-text">
-                  <span className="brand-name">Cutlist</span>
-                  <span className="brand-tag">Price-aware 1D cutting optimiser</span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                className="project-switcher"
-                onClick={() => setProjectsOpen(true)}
-                aria-label={`Projects: ${activeProject?.name ?? 'Project'}`}
-                title="Open projects"
-              >
-                <FolderIcon />
-                <span className="project-switcher-name">
-                  {activeProject?.name ?? 'Project'}
-                </span>
-                <span className="project-chevron" aria-hidden="true">
-                  <ChevronDownIcon />
-                </span>
-              </button>
-            </div>
-
-            <div className="topbar-actions">
-              <button
-                type="button"
-                className={anySolving ? 'primary stop' : 'primary'}
-                onClick={() => {
-                  if (anySolving) cancelAll()
-                  else if (activeTab) void runSingle(activeTab.id, activeTab.job, true)
-                }}
-                disabled={!activeTab}
-              >
-                {anySolving ? (
-                  <>
-                    <StopIcon /> Stop all
-                  </>
-                ) : (
-                  <>
-                    <BoltIcon /> Optimise
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </header>
+        <AppHeader
+          actions={
+            <button
+              type="button"
+              className={anySolving ? 'primary stop' : 'primary'}
+              onClick={() => {
+                if (anySolving) cancelAll()
+                else if (activeTab) void runSingle(activeTab.id, jobOf(activeTab), true)
+              }}
+              disabled={!activeTab}
+            >
+              {anySolving ? (
+                <>
+                  <StopIcon /> Stop all
+                </>
+              ) : (
+                <>
+                  <BoltIcon /> Optimise
+                </>
+              )}
+            </button>
+          }
+        >
+          <button
+            type="button"
+            className="project-switcher"
+            onClick={() => setProjectsOpen(true)}
+            aria-label={`Projects: ${activeProject?.name ?? 'Project'}`}
+            title="Open projects"
+          >
+            <FolderIcon />
+            <span className="project-switcher-name">
+              {activeProject?.name ?? 'Project'}
+            </span>
+            <span className="project-chevron" aria-hidden="true">
+              <ChevronDownIcon />
+            </span>
+          </button>
+        </AppHeader>
 
         <WorkspaceTabs
           tabs={tabs}
+          profileById={profileById}
           activeId={activeTab?.id ?? ''}
           solvingIds={solvingIds}
           errors={errors}
           runnableCount={runnableCount}
           anySolving={anySolving}
           onSelect={setActiveTabId}
-          onAdd={addTab}
+          onAdd={openNewJob}
           onClose={closeTab}
           onRename={renameTab}
           onDuplicate={duplicateActive}
-          onSample={addSampleTab}
           onSolveAll={() => void solveAll()}
           onStop={cancelAll}
         />
@@ -786,38 +814,29 @@ export function App() {
           <InputPanel
             job={activeTab.job}
             onChange={updateActiveJob}
-            onOptimise={() => void runSingle(activeTab.id, activeTab.job, true)}
+            onOptimise={() => void runSingle(activeTab.id, jobOf(activeTab), true)}
             onCancel={cancelAll}
             solving={activeSolving}
+            profileId={activeTab.profileId}
             profiles={profileSummaries}
-            onApplyProfile={loadStockProfile}
-            onSaveProfile={saveStockProfile}
+            onProfileChange={setActiveProfile}
           />
 
           <Results
             price={activeTab.price}
             waste={activeTab.waste}
-            job={activeTab.solvedJob ?? activeTab.job}
+            job={activeTab.solvedJob ?? jobOf(activeTab)}
             view={activeTab.view}
             onView={setActiveView}
             solving={activeSolving}
             stale={activeStale}
             error={activeError}
-            onOptimise={() => void runSingle(activeTab.id, activeTab.job, true)}
+            onOptimise={() => void runSingle(activeTab.id, jobOf(activeTab), true)}
           />
         </div>
       )}
 
-      <footer className="app-footer">
-        <span>Prices in AUD per stock piece.</span>
-        <span>
-          {serverMode
-            ? 'Projects and stock profiles sync to the Cutlist server.'
-            : sync.mode === 'checking'
-              ? 'Projects are saved in this browser.'
-              : 'Projects are saved in this browser only.'}
-        </span>
-      </footer>
+      <AppFooter sync={sync} note="Prices in AUD per stock piece." />
 
       <ProjectsDialog
         open={projectsOpen}
@@ -825,9 +844,6 @@ export function App() {
         activeId={library.activeProjectId}
         lastSavedAt={lastSavedAt}
         storageWarning={storageWarning}
-        profiles={profileSummaries}
-        canSaveProfile={!!activeTab && activeTab.job.stocks.some((stock) => stock.length > 0)}
-        defaultProfileName={nextStockProfileName(profiles)}
         sync={sync}
         syncNotice={syncNotice}
         onClose={() => {
@@ -840,10 +856,40 @@ export function App() {
         onRenameProject={renameProject}
         onDeleteProject={deleteProject}
         onSaveNow={saveNow}
-        onSaveProfile={saveStockProfile}
-        onRenameProfile={renameStockProfile}
-        onDeleteProfile={deleteStockProfile}
+      />
+
+      <NewJobDialog
+        open={newJobOpen}
+        profiles={profileSummaries}
+        defaultProfileId={activeTab?.profileId ?? null}
+        suggestName={suggestJobName}
+        onCreate={addTab}
+        onClose={() => setNewJobOpen(false)}
+        onManageProfiles={manageProfiles}
       />
     </>
+  )
+
+  return (
+    <Routes>
+      <Route
+        path="/timber-profiles"
+        element={
+          <TimberProfilesPage
+            profiles={profileSummaries}
+            projectName={activeProject?.name ?? 'Project'}
+            lastSavedAt={lastSavedAt}
+            storageWarning={storageWarning}
+            sync={sync}
+            onCreate={createProfile}
+            onUpdate={updateProfile}
+            onDelete={deleteProfile}
+            onSaveNow={saveNow}
+          />
+        }
+      />
+      <Route path="/" element={workspacePage} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   )
 }

@@ -2,9 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { formatTime } from '../lib/format'
 import type { ProjectSummary } from '../lib/projects'
 import type { SyncStatus } from '../lib/remote'
-import type { StockProfileSummary } from '../lib/stockProfiles'
-import { CheckIcon, CopyIcon, PencilIcon, PlusIcon, TrashIcon } from './icons'
-import { StockProfilesSection } from './StockProfilesSection'
+import { CopyIcon, PencilIcon, PlusIcon, TrashIcon } from './icons'
+import { SaveStatusLine } from './SaveStatusLine'
 
 interface ProjectsDialogProps {
   open: boolean
@@ -12,10 +11,6 @@ interface ProjectsDialogProps {
   activeId: string
   lastSavedAt: number | null
   storageWarning: string | null
-  profiles: StockProfileSummary[]
-  /** Whether the active job has stock rows that could be saved as a profile. */
-  canSaveProfile: boolean
-  defaultProfileName: string
   sync: SyncStatus
   /** A one-off message about a resolved sync conflict. */
   syncNotice: string | null
@@ -26,9 +21,6 @@ interface ProjectsDialogProps {
   onRenameProject: (id: string, name: string) => void
   onDeleteProject: (id: string) => void
   onSaveNow: () => void
-  onSaveProfile: (name: string) => void
-  onRenameProfile: (id: string, name: string) => void
-  onDeleteProfile: (id: string) => void
 }
 
 export function ProjectsDialog({
@@ -37,9 +29,6 @@ export function ProjectsDialog({
   activeId,
   lastSavedAt,
   storageWarning,
-  profiles,
-  canSaveProfile,
-  defaultProfileName,
   sync,
   syncNotice,
   onClose,
@@ -49,9 +38,6 @@ export function ProjectsDialog({
   onRenameProject,
   onDeleteProject,
   onSaveNow,
-  onSaveProfile,
-  onRenameProfile,
-  onDeleteProfile,
 }: ProjectsDialogProps) {
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
@@ -83,22 +69,6 @@ export function ProjectsDialog({
   }, [open])
 
   if (!open) return null
-
-  const pending = sync.pending
-  const waiting = `${pending} change${pending === 1 ? '' : 's'} waiting for the server`
-  const saveLabel = sync.busy
-    ? 'Syncing…'
-    : sync.mode === 'checking'
-      ? 'Checking for the Cutlist server…'
-      : sync.mode === 'server'
-        ? pending > 0
-          ? `${pending} change${pending === 1 ? '' : 's'} waiting to sync`
-          : sync.syncedAt
-            ? `Synced at ${formatTime(sync.syncedAt)}`
-            : 'Up to date with the server'
-        : lastSavedAt
-          ? `Saved at ${formatTime(lastSavedAt)}${pending > 0 ? ` · ${waiting}` : ' in this browser'}`
-          : 'Changes save automatically in this browser'
 
   const startRename = (project: ProjectSummary) => {
     cancelRename.current = false
@@ -147,10 +117,7 @@ export function ProjectsDialog({
         <header className="modal-head">
           <div>
             <h2 id="projects-title">Projects</h2>
-            <p>
-              Each project keeps its open job tabs and solved plans. Stock profiles are reusable
-              stock lists.
-            </p>
+            <p>Each project keeps its open job tabs and solved plans.</p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close projects" title="Close">
             ×
@@ -170,24 +137,7 @@ export function ProjectsDialog({
           )}
           {syncNotice && <div className="banner modal-warning">{syncNotice}</div>}
 
-          <div className="save-line">
-            <span className="save-status">
-              <span
-                className={`save-dot${lastSavedAt && !sync.busy ? ' saved' : ''}`}
-                aria-hidden="true"
-              />
-              {lastSavedAt && !sync.busy && sync.mode !== 'checking' ? (
-                <>
-                  <CheckIcon /> {saveLabel}
-                </>
-              ) : (
-                saveLabel
-              )}
-            </span>
-            <button type="button" className="ghost small" onClick={onSaveNow}>
-              Save now
-            </button>
-          </div>
+          <SaveStatusLine sync={sync} lastSavedAt={lastSavedAt} onSaveNow={onSaveNow} />
 
           <ul className="project-list">
             {projects.map((project) => {
@@ -292,15 +242,6 @@ export function ProjectsDialog({
               </div>
             </form>
           )}
-
-          <StockProfilesSection
-            profiles={profiles}
-            canSave={canSaveProfile}
-            defaultName={defaultProfileName}
-            onSave={onSaveProfile}
-            onRename={onRenameProfile}
-            onDelete={onDeleteProfile}
-          />
         </div>
 
         <footer className="modal-foot">

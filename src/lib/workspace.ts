@@ -1,21 +1,22 @@
 import type { Objective, SolveResult } from './solverTypes'
-import {
-  LEGACY_JOB_KEY,
-  jobKey,
-  loadJob,
-  normaliseJob,
-  uid,
-  type Job,
-} from './job'
+import { jobKey, loadJob, normaliseJob, uid, type Job } from './job'
+import type { TimberProfile } from './timberProfiles'
 
 /**
  * A workspace tab is one complete job plus the results that belong to the
  * snapshot of that job (`solvedJob`). Editing `job` after a solve leaves the
  * results in place, marked stale, so the previous plan remains inspectable.
+ *
+ * Each job stands for one timber size, the profile it selects, and is cut
+ * from that profile's stock. So `job` holds only what the user types into the
+ * job, its parts and settings; the stock is the profile's, and a change to
+ * either marks the plan stale. See `effectiveJob`.
  */
 export interface JobTab {
   id: string
   name: string
+  /** The `TimberProfile` this job cuts from; null when it has none, and then it has no stock. */
+  profileId: string | null
   job: Job
   view: Objective
   price: SolveResult | null
@@ -30,11 +31,13 @@ export interface Workspace {
 }
 
 const WORKSPACE_KEY = 'cutlist.workspace.v1'
+export const MAX_TAB_NAME = 60
 
-export function createTab(job: Job, name: string): JobTab {
+export function createTab(job: Job, name: string, profileId: string | null = null): JobTab {
   return {
     id: uid('tab'),
     name,
+    profileId,
     job,
     view: 'price',
     price: null,
@@ -48,16 +51,30 @@ export function cloneJob(job: Job): Job {
   return JSON.parse(JSON.stringify(job)) as Job
 }
 
+/**
+ * The job as it is solved and shown: its parts and settings, cut from the
+ * stock of its profile. With no profile there is no stock, so nothing can be
+ * cut until one is selected.
+ */
+export function effectiveJob(tab: JobTab, profile: TimberProfile | undefined): Job {
+  return { ...tab.job, stocks: profile ? profile.stocks : [] }
+}
+
 export function hasResults(tab: JobTab): boolean {
   return !!(tab.price || tab.waste)
 }
 
-export function isTabStale(tab: JobTab): boolean {
-  return hasResults(tab) && tab.solvedKey !== jobKey(tab.job)
+/** A plan is current while the job, its profile's stock included, is as it was solved. */
+function planIsCurrent(tab: JobTab, profile: TimberProfile | undefined): boolean {
+  return hasResults(tab) && tab.solvedKey === jobKey(effectiveJob(tab, profile))
 }
 
-export function isTabSolved(tab: JobTab): boolean {
-  return hasResults(tab) && tab.solvedKey === jobKey(tab.job)
+export function isTabStale(tab: JobTab, profile?: TimberProfile): boolean {
+  return hasResults(tab) && !planIsCurrent(tab, profile)
+}
+
+export function isTabSolved(tab: JobTab, profile?: TimberProfile): boolean {
+  return planIsCurrent(tab, profile)
 }
 
 function isResult(value: unknown, mode: Objective): value is SolveResult {
@@ -73,6 +90,15 @@ function isResult(value: unknown, mode: Objective): value is SolveResult {
   )
 }
 
+/**
+ * A job as the user types into it: its parts and settings. It carries no
+ * stock; that is its profile's (see `effectiveJob`). Only a solved plan's
+ * snapshot keeps the stock it was computed from.
+ */
+function withoutStock(job: Job): Job {
+  return job.stocks.length === 0 ? job : { ...job, stocks: [] }
+}
+
 function normaliseTabs(raw: unknown): JobTab[] {
   if (!Array.isArray(raw)) return []
   const tabs: JobTab[] = []
@@ -81,8 +107,9 @@ function normaliseTabs(raw: unknown): JobTab[] {
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue
     const candidate = item as Partial<JobTab> & Record<string, unknown>
-    const job = normaliseJob(candidate.job)
-    if (!job) continue
+    const parsed = normaliseJob(candidate.job)
+    if (!parsed) continue
+    const job = withoutStock(parsed)
 
     let id = typeof candidate.id === 'string' && candidate.id ? candidate.id : uid('tab')
     if (ids.has(id)) id = uid('tab')
@@ -90,9 +117,13 @@ function normaliseTabs(raw: unknown): JobTab[] {
 
     const name =
       typeof candidate.name === 'string' && candidate.name.trim()
-        ? candidate.name.trim().slice(0, 60)
+        ? candidate.name.trim().slice(0, MAX_TAB_NAME)
         : 'Job'
     let view: Objective = candidate.view === 'waste' ? 'waste' : 'price'
+    // The id is kept even when its profile is gone: the panel then says so
+    // and offers another, rather than silently dropping the selection.
+    const profileId =
+      typeof candidate.profileId === 'string' && candidate.profileId ? candidate.profileId : null
 
     let price = isResult(candidate.price, 'price') ? candidate.price : null
     let waste = isResult(candidate.waste, 'waste') ? candidate.waste : null
@@ -115,7 +146,7 @@ function normaliseTabs(raw: unknown): JobTab[] {
     if (view === 'price' && !price) view = 'waste'
     if (view === 'waste' && !waste) view = 'price'
 
-    tabs.push({ id, name, job, view, price, waste, solvedJob, solvedKey })
+    tabs.push({ id, name, profileId, job, view, price, waste, solvedJob, solvedKey })
   }
 
   return tabs
@@ -147,9 +178,9 @@ export function loadWorkspace(): Workspace {
     }
   }
 
-  const hadLegacyJob =
-    typeof localStorage !== 'undefined' && localStorage.getItem(LEGACY_JOB_KEY) !== null
-  const tab = createTab(loadJob(), hadLegacyJob ? 'Job 1' : 'Sample job')
+  // Only the parts and settings of the old job are carried over: its stock is
+  // not, as stock is a timber profile's now.
+  const tab = createTab(withoutStock(loadJob()), 'Job 1')
   return { tabs: [tab], activeTabId: tab.id }
 }
 
@@ -160,12 +191,13 @@ export function nextJobName(tabs: JobTab[]): string {
   return `Job ${n}`
 }
 
-export function nextSampleName(tabs: JobTab[]): string {
-  const names = new Set(tabs.map((tab) => tab.name))
-  if (!names.has('Sample job')) return 'Sample job'
-  let n = 2
-  while (names.has(`Sample job ${n}`)) n++
-  return `Sample job ${n}`
+/**
+ * What a new job is called: after its timber profile, so the tabs of a project
+ * read as its cut list of sizes, or "Job n" for a job without one.
+ */
+export function newJobName(tabs: JobTab[], profileName: string | null): string {
+  const base = profileName?.trim().slice(0, MAX_TAB_NAME)
+  return base ? uniqueName(tabs, base) : nextJobName(tabs)
 }
 
 export function uniqueName(tabs: JobTab[], base: string): string {

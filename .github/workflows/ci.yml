@@ -1,0 +1,64 @@
+# Runs the test suite, the type check and the production build on every push to
+# main and every pull request. The compiled WASM solver is committed under
+# src/wasm/pkg, and the server test listens on an ephemeral port with a
+# temporary data directory, so neither job needs a Rust toolchain or services.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to the same branch or pull request cancels the run it supersedes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The tests make no authenticated git requests.
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          # Keep in step with the runtime in the Dockerfile (node:26-alpine).
+          node-version: 26
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm test
+
+  build:
+    name: Type check and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      - run: npm ci
+
+      # tsconfig.tsbuildinfo is gitignored, so a fresh checkout always gets a
+      # full check rather than an incremental one.
+      - name: Type check
+        run: npx tsc -b
+
+      # build is `tsc -b && vite build`; the tsc half is already up to date here.
+      - name: Build
+        run: npm run build

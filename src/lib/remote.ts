@@ -1,5 +1,5 @@
 import type { Project } from './projects'
-import type { StockProfile } from './stockProfiles'
+import type { TimberProfile } from './timberProfiles'
 
 /**
  * Sync with the Cutlist persistence server.
@@ -7,7 +7,7 @@ import type { StockProfile } from './stockProfiles'
  * Browser storage stays the first place everything is saved, so the app works
  * exactly as before when the server is absent. When the server answers, this
  * engine reconciles the two at start-up and afterwards pushes every changed
- * project or stock profile, one record per request.
+ * project or timber profile, one record per request.
  *
  * Concurrency is optimistic: each record carries a server revision, and an
  * update is sent with `If-Match` for the revision this browser last saw. If
@@ -16,13 +16,13 @@ import type { StockProfile } from './stockProfiles'
  */
 
 /** The two collections the server stores. Each has its own pending list and revisions. */
-export type Kind = 'projects' | 'stockProfiles'
+export type Kind = 'projects' | 'timberProfiles'
 
-export type LocalDoc = Project | StockProfile
+export type LocalDoc = Project | TimberProfile
 
 export interface LocalSnapshot {
   projects: Project[]
-  stockProfiles: StockProfile[]
+  timberProfiles: TimberProfile[]
 }
 
 type Docs = Record<Kind, LocalDoc[]>
@@ -32,7 +32,7 @@ export type RemoteDoc = LocalDoc & { revision: number }
 
 export interface RemoteState {
   projects: RemoteDoc[]
-  stockProfiles: RemoteDoc[]
+  timberProfiles: RemoteDoc[]
 }
 
 export interface Precondition {
@@ -73,8 +73,8 @@ export const MAX_DOCUMENT_BYTES = 16 * 1024 * 1024
 const REQUEST_TIMEOUT_MS = 20_000
 const FLUSH_DELAY_MS = 400
 const RETRY_DELAYS_MS = [5_000, 15_000, 30_000, 60_000]
-const PATHS: Record<Kind, string> = { projects: '/projects', stockProfiles: '/stock-profiles' }
-const KINDS: Kind[] = ['projects', 'stockProfiles']
+const PATHS: Record<Kind, string> = { projects: '/projects', timberProfiles: '/timber-profiles' }
+const KINDS: Kind[] = ['projects', 'timberProfiles']
 
 function remoteError(error: unknown): RemoteError {
   if (error instanceof RemoteError) return error
@@ -157,10 +157,16 @@ export interface SyncState {
 
 export const SYNC_STATE_KEY = 'cutlist.sync.v1'
 
+/**
+ * What a kind was called in an earlier app, for reading state saved then.
+ * Profiles were stock profiles before they took on a timber size.
+ */
+const FORMER_KINDS: Partial<Record<Kind, string>> = { timberProfiles: 'stockProfiles' }
+
 export function emptySyncState(): SyncState {
   return {
-    pending: { projects: { upsert: [], delete: [] }, stockProfiles: { upsert: [], delete: [] } },
-    revisions: { projects: {}, stockProfiles: {} },
+    pending: { projects: { upsert: [], delete: [] }, timberProfiles: { upsert: [], delete: [] } },
+    revisions: { projects: {}, timberProfiles: {} },
   }
 }
 
@@ -171,16 +177,20 @@ function stringList(value: unknown): string[] {
 export function normaliseSyncState(input: unknown): SyncState {
   const state = emptySyncState()
   if (!input || typeof input !== 'object') return state
-  const raw = input as Partial<SyncState>
+  const raw = input as {
+    pending?: Record<string, Partial<PendingChanges> | undefined>
+    revisions?: Record<string, Record<string, unknown> | undefined>
+  }
   for (const kind of KINDS) {
-    const pending = raw.pending?.[kind]
+    const former = FORMER_KINDS[kind]
+    const pending = raw.pending?.[kind] ?? (former ? raw.pending?.[former] : undefined)
     if (pending) {
       state.pending[kind].delete = stringList(pending.delete)
       state.pending[kind].upsert = stringList(pending.upsert).filter(
         (id) => !state.pending[kind].delete.includes(id),
       )
     }
-    const revisions = raw.revisions?.[kind]
+    const revisions = raw.revisions?.[kind] ?? (former ? raw.revisions?.[former] : undefined)
     if (revisions && typeof revisions === 'object') {
       for (const [id, revision] of Object.entries(revisions)) {
         if (typeof revision === 'number' && Number.isInteger(revision) && revision >= 1) {
@@ -242,7 +252,7 @@ export interface SyncEngineOptions {
   /** Builds the copy that keeps a local record the server would not take. */
   makeRecovery: (kind: Kind, doc: LocalDoc, name: string) => LocalDoc
   /**
-   * A record that only stands in for an empty library, such as the sample
+   * A record that only stands in for an empty library, such as the blank
    * project a first visit starts with. When the server already has records of
    * that kind and the browser holds nothing else, these give way to the
    * server's instead of being uploaded.
@@ -519,7 +529,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     }
 
     const local = options.getLocal()
-    const merged: Docs = { projects: [], stockProfiles: [] }
+    const merged: Docs = { projects: [], timberProfiles: [] }
     /** Keys whose content the app should take from the server's version. */
     const serverHeld = new Set<string>()
     /** The local object each decision was based on (null when there was none). */
@@ -626,7 +636,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
     const latest = options.getLocal()
     const confirmed = new Set<string>()
-    const final: Docs = { projects: [], stockProfiles: [] }
+    const final: Docs = { projects: [], timberProfiles: [] }
     for (const kind of KINDS) {
       const latestById = new Map(latest[kind].map((doc) => [doc.id, doc]))
       const mergedIds = new Set(merged[kind].map((doc) => doc.id))
@@ -665,7 +675,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     persist()
     const snapshot = options.normalise({
       projects: sortByCreatedAt(final.projects) as Project[],
-      stockProfiles: sortByCreatedAt(final.stockProfiles) as StockProfile[],
+      timberProfiles: sortByCreatedAt(final.timberProfiles) as TimberProfile[],
     })
     for (const kind of KINDS) rememberNormalised(kind, snapshot[kind], confirmed)
     options.onReconciled(snapshot)
@@ -681,7 +691,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     let offline = false
     let anyConfirmed = false
     let problem = false
-    const adopted: Docs = { projects: [], stockProfiles: [] }
+    const adopted: Docs = { projects: [], timberProfiles: [] }
 
     for (const kind of KINDS) {
       if (offline) break
@@ -735,7 +745,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
     const now = options.getLocal()
     const confirmed = new Set<string>()
-    const merged: Docs = { projects: [], stockProfiles: [] }
+    const merged: Docs = { projects: [], timberProfiles: [] }
     for (const kind of KINDS) {
       const replacements = new Map(adopted[kind].map((doc) => [doc.id, doc]))
       for (const id of replacements.keys()) confirmed.add(key(kind, id))
@@ -747,7 +757,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     }
     const snapshot = options.normalise({
       projects: merged.projects as Project[],
-      stockProfiles: merged.stockProfiles as StockProfile[],
+      timberProfiles: merged.timberProfiles as TimberProfile[],
     })
     for (const kind of KINDS) rememberNormalised(kind, snapshot[kind], confirmed)
     options.onReconciled(snapshot)

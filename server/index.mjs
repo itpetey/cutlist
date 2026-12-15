@@ -3,7 +3,7 @@
  * Cutlist persistence server.
  *
  * Serves the built app from dist/ and a small JSON API that keeps projects and
- * stock profiles in a SQLite file. The browser owns the document schema (it
+ * timber profiles in a SQLite file. The browser owns the document schema (it
  * normalises everything it loads); the server only checks the shape it needs
  * in order to store, list and version records.
  *
@@ -12,13 +12,13 @@
  *
  * API (JSON unless noted):
  *   GET    /api/health
- *   GET    /api/state                              { projects, stockProfiles }
- *   GET    /api/projects | /api/stock-profiles      { projects | stockProfiles }
- *   PUT    /api/projects/:id | /api/stock-profiles/:id
+ *   GET    /api/state                              { projects, timberProfiles }
+ *   GET    /api/projects | /api/timber-profiles    { projects | timberProfiles }
+ *   PUT    /api/projects/:id | /api/timber-profiles/:id
  *          If-None-Match: * creates only when absent; If-Match: "<rev>" updates
  *          only that revision (412 otherwise, with the current record in the
  *          body). Without either header the put is unconditional.
- *   DELETE /api/projects/:id | /api/stock-profiles/:id   204, idempotent
+ *   DELETE /api/projects/:id | /api/timber-profiles/:id   204, idempotent
  *
  * There is no authentication: the API is meant for a trusted network. Put it
  * behind a reverse proxy that adds login before exposing it more widely.
@@ -35,7 +35,7 @@ const MAX_NAME_LENGTH = 80
 const MAX_BODY_BYTES = 16 * 1024 * 1024
 
 /**
- * @typedef {'projects' | 'stockProfiles'} Kind
+ * @typedef {'projects' | 'timberProfiles'} Kind
  */
 
 /**
@@ -139,13 +139,25 @@ function validateProject(body) {
 }
 
 /**
+ * A profile's size is optional (an older record has none) but, when given, it
+ * must be a number of millimetres. Its stock rows are checked like a job's.
  * @param {Record<string, unknown>} body
  * @returns {Record<string, unknown>} the document part of the record
  */
-function validateStockProfile(body) {
-  const stocks = body.stocks
+function validateTimberProfile(body) {
+  const dimension = (/** @type {unknown} */ value, /** @type {string} */ side) => {
+    if (value === undefined) return 0
+    if (!isFiniteNumber(value) || value < 0) {
+      throw new ApiError(400, 'bad-request', `A timber profile’s ${side} must be a size in millimetres.`)
+    }
+    return value
+  }
+  if (body.species !== undefined && typeof body.species !== 'string') {
+    throw new ApiError(400, 'bad-request', 'A timber profile’s species must be text.')
+  }
+  const stocks = body.stocks ?? []
   if (!Array.isArray(stocks)) {
-    throw new ApiError(400, 'bad-request', 'A stock profile needs a stocks array.')
+    throw new ApiError(400, 'bad-request', 'A timber profile needs a stocks array.')
   }
   for (const stock of stocks) {
     if (
@@ -163,12 +175,17 @@ function validateStockProfile(body) {
       )
     }
   }
-  return { stocks }
+  return {
+    thickness: dimension(body.thickness, 'thickness'),
+    width: dimension(body.width, 'width'),
+    species: body.species ?? '',
+    stocks,
+  }
 }
 
-const TABLES = { projects: 'projects', stockProfiles: 'stock_profiles' }
-const LABELS = { projects: 'projects', stockProfiles: 'stock profiles' }
-const VALIDATORS = { projects: validateProject, stockProfiles: validateStockProfile }
+const TABLES = { projects: 'projects', timberProfiles: 'timber_profiles' }
+const LABELS = { projects: 'projects', timberProfiles: 'timber profiles' }
+const VALIDATORS = { projects: validateProject, timberProfiles: validateTimberProfile }
 
 /**
  * @typedef {object} Store
@@ -194,6 +211,14 @@ export function createStore(file, limits) {
   mkdirSync(dirname(file), { recursive: true })
   const db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode = WAL')
+  // Profiles were stock profiles before they took on a timber size. Renaming
+  // the table keeps every record, its stock rows and its revision; the
+  // browser gives each record its size fields when it next loads them.
+  const hasTable = (/** @type {string} */ name) =>
+    !!db.prepare("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?").get(name)
+  if (hasTable('stock_profiles') && !hasTable('timber_profiles')) {
+    db.exec('ALTER TABLE stock_profiles RENAME TO timber_profiles')
+  }
   for (const table of Object.values(TABLES)) {
     db.exec(`CREATE TABLE IF NOT EXISTS ${table} (
       id TEXT PRIMARY KEY,
@@ -317,10 +342,10 @@ const SECURITY_HEADERS = {
     "base-uri 'self'; frame-ancestors 'none'",
 }
 
-const ROUTE = /^\/api\/(projects|stock-profiles)(?:\/([^/]+))?\/?$/
+const ROUTE = /^\/api\/(projects|timber-profiles)(?:\/([^/]+))?\/?$/
 
-/** @type {Record<'projects' | 'stock-profiles', Kind>} */
-const KIND_BY_PATH = { projects: 'projects', 'stock-profiles': 'stockProfiles' }
+/** @type {Record<'projects' | 'timber-profiles', Kind>} */
+const KIND_BY_PATH = { projects: 'projects', 'timber-profiles': 'timberProfiles' }
 
 /**
  * @param {Request} req
@@ -419,7 +444,7 @@ async function handleApi(req, res, url, store) {
     sendJson(req, res, 200, {
       available: true,
       projects: store.count('projects'),
-      stockProfiles: store.count('stockProfiles'),
+      timberProfiles: store.count('timberProfiles'),
     })
     return
   }
@@ -427,14 +452,14 @@ async function handleApi(req, res, url, store) {
     read('Use GET.')
     sendJson(req, res, 200, {
       projects: store.list('projects'),
-      stockProfiles: store.list('stockProfiles'),
+      timberProfiles: store.list('timberProfiles'),
     })
     return
   }
 
   const match = ROUTE.exec(url.pathname)
   if (!match) throw new ApiError(404, 'not-found', 'Unknown API route.')
-  const kind = KIND_BY_PATH[/** @type {'projects' | 'stock-profiles'} */ (match[1])]
+  const kind = KIND_BY_PATH[/** @type {'projects' | 'timber-profiles'} */ (match[1])]
   const id = match[2] === undefined ? undefined : decodeURIComponent(match[2])
 
   if (id === undefined) {
@@ -563,7 +588,7 @@ function isAllowedHost(hostHeader, allowed) {
  * @property {string} dataDir
  * @property {string} distDir
  * @property {number} [maxProjects]
- * @property {number} [maxStockProfiles]
+ * @property {number} [maxTimberProfiles]
  * @property {string[]} [allowedHosts]     extra hostnames that may call the API
  * @property {string[]} [allowedOrigins]   origins allowed cross-origin API access ("*" for any)
  */
@@ -575,7 +600,7 @@ function isAllowedHost(hostHeader, allowed) {
 export function createApp(options) {
   const store = createStore(join(options.dataDir, 'cutlist.sqlite'), {
     projects: options.maxProjects ?? 100,
-    stockProfiles: options.maxStockProfiles ?? 100,
+    timberProfiles: options.maxTimberProfiles ?? 100,
   })
   const distDir = resolve(options.distDir)
   const allowedHosts = new Set((options.allowedHosts ?? []).map((host) => host.toLowerCase()))

@@ -123,6 +123,24 @@ export function ChevronDownIcon() {
   )
 }
 
+export function BackIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+      <path d="m9.5 3.5-4.5 4.5 4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+/** A ruler, for the timber profiles. */
+export function RulerIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <rect x="1.5" y="5.5" width="13" height="5" rx="1" fill="none" stroke="currentColor" strokeWidth="1.25" />
+      <path d="M4.5 5.5v2M7 5.5v3M9.5 5.5v2M12 5.5v3" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 export function PencilIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">

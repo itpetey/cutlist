@@ -5,7 +5,7 @@ services:
     ports:
       - "8787:8787"
     volumes:
-      # Projects and stock profiles live in cutlist.sqlite inside this volume.
+      # Projects and timber profiles live in cutlist.sqlite inside this volume.
       - cutlist-data:/data
     environment:
       # Behind a reverse proxy, add the public hostname here so the API accepts it.

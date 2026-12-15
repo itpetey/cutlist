@@ -62,7 +62,16 @@ function ResultsHeader({
   )
 }
 
-function EmptyState({ solving, error }: { solving: boolean; error: string | null }) {
+/** `hasStock`: whether the job's profile gives it anything to cut from. */
+function EmptyState({
+  solving,
+  error,
+  hasStock,
+}: {
+  solving: boolean
+  error: string | null
+  hasStock: boolean
+}) {
   if (error) {
     return (
       <section className="card callout bad">
@@ -92,12 +101,24 @@ function EmptyState({ solving, error }: { solving: boolean; error: string | null
           <rect x="4" y="32" width="34" height="7" rx="3.5" fill="currentColor" opacity=".3" />
         </svg>
       </div>
-      <h2>Start with stock and parts</h2>
-      <p>
-        Add the lengths you can buy, the pieces you need, then press{' '}
-        <strong>Optimise cutting plan</strong>. Both the cheapest and the least-waste plans are
-        calculated.
-      </p>
+      {hasStock ? (
+        <>
+          <h2>Add the parts to cut</h2>
+          <p>
+            Add the pieces you need, then press <strong>Optimise cutting plan</strong>. Both the
+            cheapest and the least-waste plans are calculated from the job’s timber profile.
+          </p>
+        </>
+      ) : (
+        <>
+          <h2>Start with a timber profile</h2>
+          <p>
+            A job cuts from the stock of its timber profile. Select one in the job panel; if it has
+            no lengths yet, add them on the timber profiles page. Then add the parts you need and
+            press <strong>Optimise cutting plan</strong>.
+          </p>
+        </>
+      )}
     </section>
   )
 }
@@ -415,7 +436,11 @@ export function Results({
     return (
       <main className="results" aria-busy={solving}>
         <ResultsHeader view={view} onView={onView} price={price} waste={waste} />
-        <EmptyState solving={solving} error={error} />
+        <EmptyState
+          solving={solving}
+          error={error}
+          hasStock={!!job && job.stocks.some((stock) => stock.length > 0)}
+        />
       </main>
     )
   }
