@@ -8,6 +8,8 @@
     "build": "tsc -b && vite build",
     "build:wasm": "cargo build --manifest-path wasm/Cargo.toml --target wasm32-unknown-unknown --release && wasm-bindgen --target web --out-dir src/wasm/pkg --out-name cutlist_solver wasm/target/wasm32-unknown-unknown/release/cutlist_solver.wasm",
     "preview": "vite preview",
+    "dev:server": "node --watch server/index.mjs",
+    "start": "node server/index.mjs",
     "test": "vitest run"
   },
   "dependencies": {

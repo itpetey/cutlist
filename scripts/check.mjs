@@ -2,7 +2,8 @@
  * Browser smoke test for the dev server.
  *
  *   npm run dev
- *   node scripts/check.mjs
+ *   node scripts/check.mjs        # BASE_URL=... CHROME_PATH=... also accepted.
+ *                                 # EXPECT_SERVER=1 additionally requires server sync.
  *
  * Uses an installed Chrome (override with CHROME_PATH) and writes screenshots
  * to the OS temp directory.
@@ -45,8 +46,20 @@ const waitForBatch = () =>
 
 const solveAll = page.getByRole('button', { name: /^Solve all/ })
 
+// The app always saves to the browser first. With EXPECT_SERVER=1 the server must also be
+// syncing (Docker or `npm start`); without it, e.g. plain `npm run dev`, it stays browser-only.
+const expectServer = process.env.EXPECT_SERVER === '1'
+
 await page.goto(base, { waitUntil: 'networkidle' })
 await waitForPlan()
+await page.waitForFunction(
+  (server) =>
+    document
+      .querySelector('.app-footer')
+      ?.textContent?.includes(server ? 'sync to the Cutlist server' : 'saved in this browser only'),
+  expectServer,
+  { timeout: 15_000 },
+)
 
 const price = await page.locator('.stat.hero .stat-value').innerText()
 const search = await page.locator('.stat.status .stat-sub').innerText()
@@ -209,6 +222,63 @@ if ((await projectName()) !== 'Smoke project') {
   errors.push('Switching back to the saved project failed.')
 }
 if ((await tabCount()) !== 3) errors.push('Switching back lost the saved tabs.')
+
+// --- stock profiles ----------------------------------------------------------
+// Save the active job's stock rows as a profile, change them, then load the profile back.
+const stockCount = () => page.locator('.stock-rows tbody tr').count()
+const profilePicker = page.getByRole('combobox', { name: 'Load a stock profile' })
+const profileRows = () => page.locator('.profile-row').count()
+const loadProfile = async (name) => {
+  const value = await profilePicker.locator('option', { hasText: name }).getAttribute('value')
+  await profilePicker.selectOption(value)
+}
+if (!(await profilePicker.isDisabled())) errors.push('Profile picker should be disabled until a profile exists.')
+
+await page.getByRole('button', { name: 'Save as profile' }).click()
+await page.getByRole('textbox', { name: 'New stock profile name' }).fill('Pine list')
+await page.getByRole('button', { name: 'Save profile' }).click()
+await page.waitForFunction(() => !document.querySelector('.stock-profile-save'), null, { timeout: 5_000 })
+const beforeProfile = await stockCount()
+await page.locator('.stock-rows tbody tr').first().getByRole('button', { name: /^Remove/ }).click()
+if ((await stockCount()) !== beforeProfile - 1) errors.push('Removing a stock row did not update the table.')
+await loadProfile('Pine list')
+if ((await stockCount()) !== beforeProfile) errors.push('Loading a stock profile did not restore the stock rows.')
+// Loading is a copy: the profile keeps its rows after the job changes again.
+await page.locator('.stock-rows tbody tr').first().getByRole('button', { name: /^Remove/ }).click()
+await loadProfile('Pine list')
+if ((await stockCount()) !== beforeProfile) errors.push('A stock profile did not keep its own rows.')
+
+await page.waitForTimeout(600)
+await page.reload({ waitUntil: 'networkidle' })
+await waitForPlan()
+if ((await profilePicker.locator('option', { hasText: 'Pine list' }).count()) !== 1) {
+  errors.push('Stock profile did not survive a reload.')
+}
+if ((await stockCount()) !== beforeProfile) errors.push('Stock rows did not survive a reload.')
+
+await projectSwitch.click()
+await page.getByRole('dialog', { name: 'Projects' }).waitFor()
+if ((await profileRows()) !== 1) errors.push(`Expected 1 stock profile, saw ${await profileRows()}.`)
+await page.getByRole('button', { name: 'Rename Pine list' }).click()
+const profileRename = page.getByRole('textbox', { name: 'Stock profile name' })
+await profileRename.fill('Pine list 2')
+await profileRename.press('Enter')
+if ((await page.locator('.profile-row .project-row-name').innerText()) !== 'Pine list 2') {
+  errors.push('Renaming the stock profile did not stick.')
+}
+// A second profile from the dialog, then removed again.
+await page.getByRole('button', { name: /Save current stock list/ }).click()
+await page.getByRole('textbox', { name: 'New stock profile name' }).fill('Throwaway')
+await page.getByRole('button', { name: 'Save profile' }).click()
+await page.waitForFunction(() => document.querySelectorAll('.profile-row').length === 2, null, {
+  timeout: 5_000,
+})
+await page.getByRole('button', { name: 'Delete Throwaway' }).click()
+if ((await profileRows()) !== 1) errors.push('Deleting a stock profile did not remove it.')
+await page.getByRole('button', { name: 'Close projects' }).click()
+if ((await profilePicker.locator('option', { hasText: 'Pine list 2' }).count()) !== 1) {
+  errors.push('Renamed stock profile did not reach the picker.')
+}
 
 // New blank job, then add the sample as another tab.
 await page.getByRole('button', { name: 'New job' }).click()

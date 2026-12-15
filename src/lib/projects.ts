@@ -78,7 +78,12 @@ function slimWorkspace(workspace: Workspace): Workspace {
   }
 }
 
-function normaliseLibrary(input: unknown): ProjectLibrary | null {
+/**
+ * Repairs a library from any source (browser storage or the server): fills in
+ * defaults, drops projects without a valid workspace and keeps at most
+ * MAX_PROJECTS. Returns null when nothing usable is left.
+ */
+export function normaliseLibrary(input: unknown): ProjectLibrary | null {
   if (!input || typeof input !== 'object') return null
   const raw = input as { activeProjectId?: unknown; projects?: unknown }
   if (!Array.isArray(raw.projects)) return null
@@ -140,6 +145,14 @@ export function loadProjects(): ProjectLibrary {
 
   const project = createProject('Project 1', loadWorkspace())
   return { activeProjectId: project.id, projects: [project] }
+}
+
+export function hasSavedProjects(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(PROJECTS_KEY) !== null
+  } catch {
+    return false
+  }
 }
 
 export function saveProjects(library: ProjectLibrary): SaveStatus {

@@ -1833,7 +1833,8 @@ button {
   list-style: none;
 }
 
-.project-row {
+.project-row,
+.profile-row {
   display: flex;
   align-items: center;
   min-height: 48px;
@@ -1866,6 +1867,13 @@ button {
 
 .project-open:hover .project-row-name {
   text-decoration: underline;
+}
+
+/* Rows that are only displayed, not opened. */
+.project-static,
+.project-static:hover .project-row-name {
+  cursor: default;
+  text-decoration: none;
 }
 
 .project-row-name {
@@ -1929,6 +1937,47 @@ button {
   padding: 6px 10px;
   border-radius: 8px;
   font-size: 11.5px;
+}
+
+/* ---------------------------------------------------------------- stock profiles */
+
+.profile-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 7px;
+  margin-top: 10px;
+}
+
+.profile-tools .field {
+  font-size: 12px;
+}
+
+.stock-profile-save {
+  margin-top: 8px;
+}
+
+.library-section {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.library-section .section-head {
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.library-section h3 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 660;
+}
+
+.section-note {
+  margin: 0 0 10px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted);
 }
 
 /* ---------------------------------------------------------------- responsive */

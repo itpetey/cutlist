@@ -16,8 +16,10 @@ Most cut-list calculators minimise waste only. Cutlist prices every stock piece 
 - Exact branch-and-bound search over cutting patterns.
 - **Named projects.** The switcher in the header opens a project manager: save the open tabs as a project, switch between projects, rename, duplicate or delete them. The active project auto-saves, so everything is restored after a reload or browser restart.
 - **Multiple job tabs per project.** Each tab keeps its own stock, parts, settings, results and price/waste view. Add, rename (double-click), duplicate and close jobs.
+- **Stock profiles.** Save a job's stock rows as a named list (a supplier's prices, the offcuts in the shed) and load it into any job. Loading copies the rows, so the job keeps its own prices.
+- **Server sync.** Projects and stock profiles save to the browser first and also sync to a small server, so they follow you between browsers and devices. Work offline and the changes sync when the server is back. Run it with Docker or `npm start`.
 - **Parallel Solve all.** Solves every stale or unsolved tab at once, with a small CPU-aware concurrency limit and per-tab progress dots.
-- **Explicit saving too.** Projects auto-save continuously and the project manager has **Save now** plus a saved-at indicator.
+- **Explicit saving too.** Everything auto-saves continuously and the project manager has **Save now** plus a saved-at indicator.
 - **Proven optimal** badge when the search completes; honest **best found** status otherwise.
 - Visual board diagrams, per-board cut sequences, shopping list, and a material breakdown.
 - Copy the plan as text, or print it for the workshop.
@@ -35,6 +37,8 @@ npm run preview    # serve the production build
 ```
 
 The app opens with a sample shelving job already solved. Press **Optimise** after editing, use **+** for a blank job, or **Sample job** to add another sample tab.
+
+Everything saves to the browser on its own. To also keep projects and stock profiles on a server, see [Running with Docker](#running-with-docker).
 
 ## Why price optimisation is different
 
@@ -65,7 +69,50 @@ Click the project name in the header to open the project manager. A project is a
 - Every project's tabs, inputs and solved plans are restored after a reload or browser restart.
 - The previous single workspace (`cutlist.workspace.v1`, and before that `cutlist.job.v1`) is migrated into **Project 1** on first load.
 
-Projects live in browser `localStorage`. If the solved plans make the library too large, the jobs and tabs are still saved and a warning appears in the manager; solved plans may need to be re-run after a restart.
+Projects and stock profiles are saved to browser `localStorage` first, so the app works on its own. When the sync server is running (see [Running with Docker](#running-with-docker)) they sync to it as well; the manager shows whether it is in use and the footer says so. If the solved plans make the browser storage too large, the jobs and tabs are still saved and a warning appears in the manager; the server keeps solved plans in full.
+
+### Sync in detail
+
+- Each project and stock profile is one record on the server. Only records that changed are sent, and only after the browser copy is saved.
+- Updates are guarded by a revision: a change is sent with the revision this browser last saw, so two devices cannot silently overwrite each other.
+- If a record was changed elsewhere in the meantime, the server refuses the update. The app keeps the server's version and saves your unsynced copy as a new **“Name (recovered)”** project or profile, so neither version is lost.
+- Changes made while the server is unreachable stay queued in the browser and sync when it is back. Other devices' changes appear the next time the page loads or the network reconnects.
+- Which project is open is a per-browser preference and is not synced.
+
+## Stock profiles
+
+A stock profile is a named stock list. In the **Stock** panel, **Save as profile** stores the job's stock rows under a name, and **Load a stock profile…** replaces the job's stock rows with a copy of a saved profile. Loading is a copy: editing the job afterwards never changes the profile.
+
+The **Stock profiles** list at the bottom of the project manager renames or deletes profiles, and **Save current stock list…** saves the active job's rows as a new one. Profiles sync like projects.
+
+## Running with Docker
+
+```bash
+docker compose up --build     # http://localhost:8787
+```
+
+The image builds the app and runs a dependency-free Node server that serves it and stores projects and stock profiles in a SQLite file inside the `cutlist-data` volume. The file survives `docker compose restart`, `stop` and `down`; use `docker compose down -v` to erase it.
+
+Without Docker:
+
+```bash
+npm run build
+npm start                     # serves dist/ and the API on http://127.0.0.1:8787
+```
+
+For development, run `npm run dev` and `npm run dev:server` in two terminals: Vite proxies `/api` to the server, and reloads still come from Vite. With no server running the app simply stays browser-only.
+
+Settings, as environment variables:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `HOST` | `127.0.0.1` (Docker: `0.0.0.0`) | Listen address. |
+| `PORT` | `8787` | Listen port. |
+| `DATA_DIR` | `.data` (Docker: `/data`) | Where `cutlist.sqlite` is kept. |
+| `CUTLIST_ALLOWED_HOSTS` | none | Extra hostnames allowed to call the API, comma separated. |
+| `CUTLIST_ALLOWED_ORIGINS` | none | Origins allowed to call the API cross-origin, e.g. a separately hosted static build. |
+
+The API has **no authentication**; it is meant for a trusted network. Put it behind a reverse proxy that adds login before exposing it more widely, and list the proxy's hostname in `CUTLIST_ALLOWED_HOSTS`. Requests through any other hostname are refused, which blocks DNS-rebinding attacks from web pages; `localhost` and IP addresses always work.
 
 ## Multiple jobs in a project
 
@@ -122,13 +169,26 @@ npm test
 - Fixed cases cover objective selection, reusable-offcut preference, kerf accounting, trims, stock limits, invalid parts and parts that are too long.
 - `src/lib/job.test.ts` checks that the canonical job key survives save/reload and changes when inputs change, so tabs do not lose their plans on reload.
 - `src/lib/projects.test.ts` checks project save/restore, migration of the previous workspace into Project 1, solved-plan persistence and copy-isolation of tab ids.
+- `src/lib/stockProfiles.test.ts` checks stock profile save/restore, normalisation and that applying a profile copies its rows.
+- `src/lib/remote.test.ts` drives the sync engine against a fake server: start-up reconcile, offline queues, revision conflicts and recovery copies, lost replies, and edits or deletions made while a sync is running.
+- `server/index.test.ts` runs the real server over HTTP against a temporary database: the API contract, validation, preconditions, access rules, static serving and persistence across a restart.
 
-Browser smoke test (needs Chrome and the dev server running):
+Browser smoke test (needs Chrome and a running app):
 
 ```bash
-npm run dev
-node scripts/check.mjs        # BASE_URL=... CHROME_PATH=... also accepted
+npm run dev                        # or: npm start, or Docker
+node scripts/check.mjs             # BASE_URL=... CHROME_PATH=... also accepted
 ```
+
+It covers solving, tabs, projects and stock profiles, and reloads to check persistence. Pass `EXPECT_SERVER=1` to also require that the server is syncing, as with Docker or `npm start`.
+
+Two-device sync check (needs Chrome and an **empty** server, e.g. right after `docker compose down -v && docker compose up -d`):
+
+```bash
+node scripts/check-sync.mjs
+```
+
+It drives three independent browser profiles: a fresh device must adopt the server's library without writing to it, two devices editing the same project must both keep their work, and a later device must see the result.
 
 Solver benchmark:
 
@@ -140,12 +200,14 @@ node scripts/bench-wasm.mjs
 
 ```
 src/
-  App.tsx                 app state, workers, persistence
-  components/             inputs, results, board bars, workspace tabs, project manager, icons
+  App.tsx                 app state, workers, persistence, sync wiring
+  components/             inputs, results, board bars, workspace tabs, project manager, stock profiles, icons
   lib/
     solverTypes.ts        shared wire types for the WASM solver
     solver.worker.ts      loads WASM and runs it off the main thread
     projects.ts           project library, persistence and migration
+    stockProfiles.ts      stock profiles and their browser persistence
+    remote.ts             sync engine, server API client and pending-change state
     workspace.ts          job tabs and workspace normalisation
     job.ts                rows, sample data, unit conversion
     format.ts             mm / m / AUD formatting
@@ -155,14 +217,19 @@ src/
 wasm/
   Cargo.toml
   src/lib.rs              Rust solver
-scripts/                  benchmark and browser smoke tools
+server/
+  index.mjs               persistence server: JSON API, SQLite storage, serves dist/
+  index.test.ts           API tests
+scripts/                  benchmark, browser smoke test and two-device sync check
+Dockerfile                multi-stage build; runtime is Node only
+docker-compose.yml        app on :8787 with a named data volume
 ```
 
 ## Not included (yet)
 
 - Mitre/angle cuts, sheet cutting or circle packing.
 - Multi-material grouping in one job (use separate jobs).
-- Server-side accounts or shared plans.
-- Import/export of project files (projects persist in browser storage only).
+- Accounts: the sync server has no login and keeps one shared library for everyone who can reach it.
+- Import/export of project files.
 - Currency selection (AUD is fixed in the UI; prices are currency-agnostic internally).
 - A browser-independent CLI for the Rust solver.

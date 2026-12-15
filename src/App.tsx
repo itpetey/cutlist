@@ -12,11 +12,34 @@ import {
   createProject,
   loadProjects,
   nextProjectName,
+  normaliseLibrary,
+  hasSavedProjects,
   projectSummaries,
   saveProjects,
   uniqueProjectName,
+  type Project,
   type ProjectLibrary,
 } from './lib/projects'
+import {
+  createHttpApi,
+  createSyncEngine,
+  loadSyncState,
+  saveSyncState,
+  type SyncEngine,
+  type SyncStatus,
+} from './lib/remote'
+import {
+  applyStockProfile,
+  createStockProfile,
+  loadStockProfiles,
+  nextStockProfileName,
+  normaliseStockProfiles,
+  saveStockProfiles,
+  stockProfileSummaries,
+  stocksFromJob,
+  uniqueStockProfileName,
+  type StockProfile,
+} from './lib/stockProfiles'
 import {
   cloneJob,
   copyName,
@@ -82,20 +105,119 @@ function errorMessage(reason: unknown): string {
   return reason instanceof Error ? reason.message : String(reason ?? 'Unknown error')
 }
 
-export function App() {
-  const initialRef = useRef<ProjectLibrary | null>(null)
-  if (!initialRef.current) initialRef.current = loadProjects()
+/**
+ * What the user typed into a project, without solve results. Used to tell the
+ * untouched sample of a first visit apart from real work: merely solving the
+ * sample does not make it worth uploading next to the server's projects.
+ */
+function inputsFingerprint(project: Project): string {
+  return JSON.stringify([
+    project.name,
+    project.workspace.activeTabId,
+    project.workspace.tabs.map((tab) => [tab.id, tab.name, tab.job]),
+  ])
+}
 
-  const [library, setLibrary] = useState<ProjectLibrary>(initialRef.current)
+export function App() {
+  const initialRef = useRef<{
+    library: ProjectLibrary
+    profiles: StockProfile[]
+    /** Serialised projects on a first visit, while they are still the untouched sample. */
+    sample: Map<string, string> | null
+  } | null>(null)
+  if (!initialRef.current) {
+    const library = loadProjects()
+    initialRef.current = {
+      library,
+      profiles: loadStockProfiles(),
+      // Without a saved library this is the auto-created sample. Until its
+      // inputs are edited or it is synced, it gives way to the projects
+      // already on the server.
+      sample: hasSavedProjects()
+        ? null
+        : new Map(library.projects.map((project) => [project.id, inputsFingerprint(project)])),
+    }
+  }
+
+  const [library, setLibrary] = useState<ProjectLibrary>(initialRef.current.library)
+  const [profiles, setProfiles] = useState<StockProfile[]>(initialRef.current.profiles)
   const [solvingIds, setSolvingIds] = useState<Set<string>>(new Set())
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [projectsOpen, setProjectsOpen] = useState(false)
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null)
   const [storageWarning, setStorageWarning] = useState<string | null>(null)
+  const [sync, setSync] = useState<SyncStatus>({
+    mode: 'checking',
+    busy: false,
+    pending: 0,
+    syncedAt: null,
+    warning: null,
+  })
+  const [syncNotice, setSyncNotice] = useState<string | null>(null)
 
   const workersRef = useRef<Set<WorkerHandle>>(new Set())
   const runTokenRef = useRef(0)
   const startedRef = useRef(false)
+
+  // The sync engine reads these between renders, so they track state as it renders.
+  const libraryRef = useRef(library)
+  libraryRef.current = library
+  const profilesRef = useRef(profiles)
+  profilesRef.current = profiles
+
+  const engineRef = useRef<SyncEngine | null>(null)
+  if (!engineRef.current) {
+    // The untouched sample of a first visit, if any, until the first sync settles it.
+    const sampleState = { untouched: initialRef.current.sample }
+    const adopt = (snapshot: { projects: Project[]; stockProfiles: StockProfile[] }) => {
+      // Whatever happened to the sample, it is settled now and must not be dropped later.
+      sampleState.untouched = null
+      // Update the refs first: the engine may read them for its very next step.
+      const activeProjectId = snapshot.projects.some(
+        (project) => project.id === libraryRef.current.activeProjectId,
+      )
+        ? libraryRef.current.activeProjectId
+        : (snapshot.projects[0]?.id ?? '')
+      libraryRef.current = { activeProjectId, projects: snapshot.projects }
+      profilesRef.current = snapshot.stockProfiles
+      setLibrary(libraryRef.current)
+      setProfiles(snapshot.stockProfiles)
+    }
+    engineRef.current = createSyncEngine({
+      api: createHttpApi(),
+      getLocal: () => ({ projects: libraryRef.current.projects, stockProfiles: profilesRef.current }),
+      loadState: loadSyncState,
+      saveState: saveSyncState,
+      normalise: (snapshot) => ({
+        projects:
+          normaliseLibrary({
+            activeProjectId: snapshot.projects[0]?.id ?? '',
+            projects: snapshot.projects,
+          })?.projects ?? snapshot.projects,
+        stockProfiles: normaliseStockProfiles(snapshot.stockProfiles) ?? [],
+      }),
+      isPlaceholder: (kind, doc) => {
+        const untouched = sampleState.untouched
+        return (
+          kind === 'projects' &&
+          untouched !== null &&
+          'workspace' in doc &&
+          untouched.get(doc.id) === inputsFingerprint(doc)
+        )
+      },
+      onStatus: setSync,
+      onReconciled: adopt,
+      onConflict: ({ name, recoveryName }) =>
+        setSyncNotice(
+          `“${name}” was changed elsewhere since it was last loaded here. Your copy was kept as “${recoveryName}”.`,
+        ),
+      makeRecovery: (_kind, doc, name) =>
+        'workspace' in doc
+          ? createProject(name, cloneWorkspaceForProject(doc.workspace))
+          : createStockProfile(name, doc.stocks),
+    })
+  }
+  const engine = engineRef.current
 
   const activeProject =
     library.projects.find((project) => project.id === library.activeProjectId) ??
@@ -149,7 +271,12 @@ export function App() {
     (updater: (tabs: JobTab[]) => JobTab[]) => {
       updateActiveWorkspace((current) => {
         const nextTabs = updater(current.tabs)
-        return nextTabs === current.tabs ? current : { ...current, tabs: nextTabs }
+        // Updaters map over the tabs, so one that matched nothing still returns
+        // a new array. That is not an edit: it must not mark the project changed.
+        const unchanged =
+          nextTabs.length === current.tabs.length &&
+          nextTabs.every((tab, index) => tab === current.tabs[index])
+        return unchanged ? current : { ...current, tabs: nextTabs }
       })
     },
     [updateActiveWorkspace],
@@ -164,17 +291,22 @@ export function App() {
     [updateActiveWorkspace],
   )
 
-  const persist = useCallback((libraryToSave: ProjectLibrary) => {
-    const status = saveProjects(libraryToSave)
-    if (status !== 'failed') setLastSavedAt(Date.now())
-    setStorageWarning(
-      status === 'full'
-        ? null
-        : status === 'slim'
-          ? 'Browser storage is full. All jobs and tabs were saved, but solved plans may not be restored after a restart.'
-          : 'Browser storage is unavailable or full. The latest changes could not be saved.',
-    )
-  }, [])
+  const persist = useCallback(
+    (libraryToSave: ProjectLibrary, profilesToSave: StockProfile[]) => {
+      const status = saveProjects(libraryToSave)
+      saveStockProfiles(profilesToSave)
+      if (status !== 'failed') setLastSavedAt(Date.now())
+      setStorageWarning(
+        status === 'full'
+          ? null
+          : status === 'slim'
+            ? 'Browser storage is full. All jobs and tabs were saved, but solved plans may not be restored after a restart.'
+            : 'Browser storage is unavailable or full. The latest changes could not be saved.',
+      )
+      engineRef.current?.localChanged()
+    },
+    [],
+  )
 
   const cancelAll = useCallback(() => {
     runTokenRef.current += 1
@@ -340,7 +472,7 @@ export function App() {
   useEffect(() => {
     if (startedRef.current) return
     startedRef.current = true
-    const initialLibrary = initialRef.current
+    const initialLibrary = initialRef.current?.library
     if (!initialLibrary) return
     const project =
       initialLibrary.projects.find((candidate) => candidate.id === initialLibrary.activeProjectId) ??
@@ -354,15 +486,23 @@ export function App() {
   }, [runSingle])
 
   useEffect(() => {
-    const timer = window.setTimeout(() => persist(library), 300)
+    const timer = window.setTimeout(() => persist(libraryRef.current, profilesRef.current), 300)
     return () => window.clearTimeout(timer)
-  }, [library, persist])
+  }, [library, profiles, persist])
 
-  const libraryRef = useRef(library)
-  libraryRef.current = library
+  // Check for the server once, and again whenever the network comes back.
+  useEffect(() => {
+    if (!engine) return
+    void engine.start()
+    const backOnline = () => void engine.start()
+    window.addEventListener('online', backOnline)
+    return () => window.removeEventListener('online', backOnline)
+  }, [engine])
+
   useEffect(() => {
     const save = () => {
-      saveProjects(libraryRef.current)
+      persist(libraryRef.current, profilesRef.current)
+      void engineRef.current?.flush()
     }
     window.addEventListener('beforeunload', save)
     window.addEventListener('pagehide', save)
@@ -370,7 +510,7 @@ export function App() {
       window.removeEventListener('beforeunload', save)
       window.removeEventListener('pagehide', save)
     }
-  }, [])
+  }, [persist])
 
   const updateActiveJob = (next: Job) => {
     if (!activeTab) return
@@ -517,7 +657,51 @@ export function App() {
     if (id === library.activeProjectId) setProjectsOpen(false)
   }
 
-  const saveNow = useCallback(() => persist(libraryRef.current), [persist])
+  const saveNow = useCallback(() => {
+    persist(libraryRef.current, profilesRef.current)
+    void engineRef.current?.flush()
+  }, [persist])
+
+  const saveStockProfile = (name: string) => {
+    if (!activeTab) return
+    const stocks = stocksFromJob(activeTab.job)
+    if (stocks.length === 0) return
+    setProfiles((prev) => [...prev, createStockProfile(uniqueStockProfileName(prev, name), stocks)])
+  }
+
+  const loadStockProfile = (id: string) => {
+    const profile = profiles.find((candidate) => candidate.id === id)
+    if (!profile || !activeTab) return
+    updateActiveJob(applyStockProfile(activeTab.job, profile))
+  }
+
+  const renameStockProfile = (id: string, name: string) => {
+    const trimmed = name.trim().slice(0, 80)
+    if (!trimmed) return
+    setProfiles((prev) =>
+      prev.map((profile) =>
+        profile.id === id
+          ? { ...profile, name: uniqueStockProfileName(prev, trimmed, id), updatedAt: Date.now() }
+          : profile,
+      ),
+    )
+  }
+
+  const deleteStockProfile = (id: string) => {
+    const profile = profiles.find((candidate) => candidate.id === id)
+    if (!profile) return
+    if (
+      !window.confirm(
+        `Delete the stock profile “${profile.name}”? Jobs that used it keep their own stock rows.`,
+      )
+    ) {
+      return
+    }
+    setProfiles((prev) => prev.filter((candidate) => candidate.id !== id))
+  }
+
+  const profileSummaries = useMemo(() => stockProfileSummaries(profiles), [profiles])
+  const serverMode = sync.mode === 'server'
 
   return (
     <>
@@ -605,6 +789,9 @@ export function App() {
             onOptimise={() => void runSingle(activeTab.id, activeTab.job, true)}
             onCancel={cancelAll}
             solving={activeSolving}
+            profiles={profileSummaries}
+            onApplyProfile={loadStockProfile}
+            onSaveProfile={saveStockProfile}
           />
 
           <Results
@@ -623,7 +810,13 @@ export function App() {
 
       <footer className="app-footer">
         <span>Prices in AUD per stock piece.</span>
-        <span>Projects are saved in this browser only.</span>
+        <span>
+          {serverMode
+            ? 'Projects and stock profiles sync to the Cutlist server.'
+            : sync.mode === 'checking'
+              ? 'Projects are saved in this browser.'
+              : 'Projects are saved in this browser only.'}
+        </span>
       </footer>
 
       <ProjectsDialog
@@ -632,13 +825,24 @@ export function App() {
         activeId={library.activeProjectId}
         lastSavedAt={lastSavedAt}
         storageWarning={storageWarning}
-        onClose={() => setProjectsOpen(false)}
+        profiles={profileSummaries}
+        canSaveProfile={!!activeTab && activeTab.job.stocks.some((stock) => stock.length > 0)}
+        defaultProfileName={nextStockProfileName(profiles)}
+        sync={sync}
+        syncNotice={syncNotice}
+        onClose={() => {
+          setProjectsOpen(false)
+          setSyncNotice(null)
+        }}
         onOpenProject={openProject}
         onNewProject={newProject}
         onSaveAsProject={saveAsProject}
         onRenameProject={renameProject}
         onDeleteProject={deleteProject}
         onSaveNow={saveNow}
+        onSaveProfile={saveStockProfile}
+        onRenameProfile={renameStockProfile}
+        onDeleteProfile={deleteStockProfile}
       />
     </>
   )

@@ -1,3 +1,4 @@
+import { useState, type FormEvent } from 'react'
 import { NumField } from './NumField'
 import { PlusIcon, TrashIcon } from './icons'
 import {
@@ -9,6 +10,7 @@ import {
   type PartRow,
   type StockRow,
 } from '../lib/job'
+import { nextStockProfileName, type StockProfileSummary } from '../lib/stockProfiles'
 
 interface InputPanelProps {
   job: Job
@@ -16,9 +18,25 @@ interface InputPanelProps {
   onOptimise: () => void
   onCancel: () => void
   solving: boolean
+  profiles: StockProfileSummary[]
+  onApplyProfile: (id: string) => void
+  onSaveProfile: (name: string) => void
 }
 
-export function InputPanel({ job, onChange, onOptimise, onCancel, solving }: InputPanelProps) {
+export function InputPanel({
+  job,
+  onChange,
+  onOptimise,
+  onCancel,
+  solving,
+  profiles,
+  onApplyProfile,
+  onSaveProfile,
+}: InputPanelProps) {
+  const [profileSaveOpen, setProfileSaveOpen] = useState(false)
+  const [profileName, setProfileName] = useState('')
+  const hasStock = job.stocks.some((stock) => stock.length > 0)
+
   const patchSettings = (patch: Partial<JobSettings>) =>
     onChange({ ...job, settings: { ...job.settings, ...patch } })
 
@@ -39,6 +57,14 @@ export function InputPanel({ job, onChange, onOptimise, onCancel, solving }: Inp
 
   const removePart = (id: string) =>
     onChange({ ...job, parts: job.parts.filter((p) => p.id !== id) })
+
+  const submitProfileSave = (event: FormEvent) => {
+    event.preventDefault()
+    const name = profileName.trim()
+    if (!name) return
+    onSaveProfile(name)
+    setProfileSaveOpen(false)
+  }
 
   return (
     <aside className="input-panel">
@@ -190,6 +216,82 @@ export function InputPanel({ job, onChange, onOptimise, onCancel, solving }: Inp
               ))}
             </tbody>
           </table>
+        )}
+
+        <div className="profile-tools">
+          <select
+            className="field select"
+            value=""
+            aria-label="Load a stock profile"
+            disabled={profiles.length === 0}
+            title={
+              profiles.length === 0
+                ? 'No stock profiles saved yet'
+                : 'Replace this job’s stock rows with a saved profile'
+            }
+            onChange={(event) => {
+              if (event.target.value) onApplyProfile(event.target.value)
+            }}
+          >
+            <option value="">
+              {profiles.length === 0 ? 'No stock profiles saved' : 'Load a stock profile…'}
+            </option>
+            {profiles.map((profile) => (
+              <option key={profile.id} value={profile.id}>
+                {profile.name} · {profile.stockCount} size{profile.stockCount === 1 ? '' : 's'}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="ghost small"
+            onClick={() => {
+              setProfileName(nextStockProfileName(profiles))
+              setProfileSaveOpen(true)
+            }}
+            disabled={!hasStock || profileSaveOpen}
+            title={
+              hasStock
+                ? 'Save this job’s stock rows as a profile'
+                : 'Add a stock length before saving a profile'
+            }
+          >
+            Save as profile
+          </button>
+        </div>
+
+        {profileSaveOpen && (
+          <form className="save-as-panel stock-profile-save" onSubmit={submitProfileSave}>
+            <label className="stack save-as-label">
+              <span>New stock profile name</span>
+              <input
+                className="field"
+                value={profileName}
+                autoFocus
+                aria-label="New stock profile name"
+                onFocus={(event) => event.currentTarget.select()}
+                onChange={(event) => setProfileName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    event.preventDefault()
+                    setProfileSaveOpen(false)
+                  }
+                }}
+              />
+            </label>
+            <div className="save-as-actions">
+              <button type="submit" className="primary small" disabled={!profileName.trim()}>
+                Save profile
+              </button>
+              <button
+                type="button"
+                className="ghost small"
+                onClick={() => setProfileSaveOpen(false)}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
         )}
 
         <button

@@ -95,6 +95,20 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
+/** Fills in defaults and drops anything that is not an object. Shared by jobs and stock profiles. */
+export function normaliseStocks(input: unknown): StockRow[] {
+  if (!Array.isArray(input)) return []
+  return input
+    .filter((s): s is StockRow => !!s && typeof s === 'object')
+    .map((s) => ({
+      id: typeof s.id === 'string' ? s.id : uid('stock'),
+      name: typeof s.name === 'string' ? s.name : '',
+      length: isFiniteNumber(s.length) ? s.length : 0,
+      price: isFiniteNumber(s.price) ? s.price : 0,
+      qty: s.qty === null || !isFiniteNumber(s.qty) ? null : s.qty,
+    }))
+}
+
 export function normaliseJob(input: unknown): Job | null {
   if (!input || typeof input !== 'object') return null
   const raw = input as Partial<Job>
@@ -109,15 +123,7 @@ export function normaliseJob(input: unknown): Job | null {
       qty: isFiniteNumber(p.qty) ? p.qty : 0,
     }))
 
-  const stocks: StockRow[] = raw.stocks
-    .filter((s): s is StockRow => !!s && typeof s === 'object')
-    .map((s) => ({
-      id: typeof s.id === 'string' ? s.id : uid('stock'),
-      name: typeof s.name === 'string' ? s.name : '',
-      length: isFiniteNumber(s.length) ? s.length : 0,
-      price: isFiniteNumber(s.price) ? s.price : 0,
-      qty: s.qty === null || !isFiniteNumber(s.qty) ? null : s.qty,
-    }))
+  const stocks = normaliseStocks(raw.stocks)
 
   const settings = raw.settings as Partial<JobSettings>
   const fallback = sampleJob().settings

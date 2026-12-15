@@ -1,0 +1,15 @@
+# Everything the image builds from is copied explicitly; keep the context small.
+node_modules
+dist
+.git
+wasm/target
+.data
+*.tsbuildinfo
+*.local
+.DS_Store
+scripts
+docker-compose.yml
+Dockerfile
+.dockerignore
+README.md
+LICENCE
