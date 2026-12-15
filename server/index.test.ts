@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { createApp, type App } from './index.mjs'
 
 /** A minimal but valid project document, as the browser would send it. */
-function project(id: string, name = id, extra: Record<string, unknown> = {}) {
+function project(id: string, name = id, extra: Record<string, unknown> = {}): Record<string, any> {
   return {
     id,
     name,
@@ -154,6 +154,22 @@ describe('projects and timber profiles', () => {
     expect(state.projects).toHaveLength(2)
     expect(state.timberProfiles).toMatchObject([{ id: 'l1', name: 'Pine', revision: 1 }])
     expect(await json(await fetch(`${base}/api/timber-profiles/l1`))).toMatchObject({ id: 'l1', revision: 1 })
+  })
+
+  it('keeps a project’s shared cutting setup, and takes a project saved without one', async () => {
+    // The setup every job in a project cuts with lives on its workspace, beside the tabs.
+    const setup = { kerf: 4, leftTrim: 0, rightTrim: 10, minRemnant: 300, timeLimitMs: 30_000 }
+    const shared = project('shared', 'Site C')
+    shared.workspace = { ...shared.workspace, settings: setup }
+    expect((await put('/api/projects/shared', shared, { 'If-None-Match': '*' })).status).toBe(201)
+    expect((await json(await fetch(`${base}/api/projects/shared`))).workspace.settings).toEqual(setup)
+    await fetch(`${base}/api/projects/shared`, { method: 'DELETE' })
+
+    // A project saved before the setup was shared has none on its workspace.
+    const old = project('legacy', 'Old')
+    expect((await put('/api/projects/legacy', old, { 'If-None-Match': '*' })).status).toBe(201)
+    expect((await json(await fetch(`${base}/api/projects/legacy`))).workspace).not.toHaveProperty('settings')
+    await fetch(`${base}/api/projects/legacy`, { method: 'DELETE' })
   })
 
   it('keeps a profile’s size, species and stock rows, and defaults a missing size', async () => {

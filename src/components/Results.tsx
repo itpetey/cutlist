@@ -24,19 +24,39 @@ interface ResultsProps {
   onOptimise: () => void
 }
 
+/** Whether the search proved this the best plan there is, or only the best it found. */
+function PlanStatus({ result }: { result: SolveResult }) {
+  const time = formatDuration(result.elapsedMs)
+  return (
+    <span
+      className={`badge ${result.proven ? 'ok' : 'warn'}`}
+      title={
+        result.proven
+          ? `Proved the best possible plan in ${time}.`
+          : `The best plan found in ${time}; a better one may exist.`
+      }
+    >
+      <span className="dot" aria-hidden="true" />
+      {result.proven ? 'Optimal' : 'Best found'}
+      <span className="badge-time"> · {time}</span>
+    </span>
+  )
+}
+
 function ResultsHeader({
   view,
   onView,
   price,
   waste,
-}: Pick<ResultsProps, 'view' | 'onView' | 'price' | 'waste'>) {
+  result,
+}: Pick<ResultsProps, 'view' | 'onView' | 'price' | 'waste'> & { result: SolveResult | null }) {
   return (
     <div className="results-head">
       <div className="results-title">
-        <div className="eyebrow">Cutting plan</div>
         <h1>{view === 'price' ? 'Cheapest plan' : 'Least-waste plan'}</h1>
+        {result && <PlanStatus result={result} />}
       </div>
-      <div className="mode-tabs" role="tablist" aria-label="Objective shown">
+      <div className="mode-tabs" role="tablist" aria-label="Plan shown">
         <button
           type="button"
           role="tab"
@@ -87,8 +107,8 @@ function EmptyState({
     return (
       <section className="card empty-state">
         <Spinner />
-        <h2>Searching cutting patterns…</h2>
-        <p>Comparing stock combinations for price and waste. Large jobs may take a few seconds.</p>
+        <h2>Searching cutting plans…</h2>
+        <p>Comparing every way to cut the job, for price and for waste.</p>
       </section>
     )
   }
@@ -105,17 +125,17 @@ function EmptyState({
         <>
           <h2>Add the parts to cut</h2>
           <p>
-            Add the pieces you need, then press <strong>Optimise cutting plan</strong>. Both the
-            cheapest and the least-waste plans are calculated from the job’s timber profile.
+            Add the pieces you need, then press <strong>Optimise</strong>. The cheapest and the
+            least-waste plans are both worked out.
           </p>
         </>
       ) : (
         <>
           <h2>Start with a timber profile</h2>
           <p>
-            A job cuts from the stock of its timber profile. Select one in the job panel; if it has
-            no lengths yet, add them on the timber profiles page. Then add the parts you need and
-            press <strong>Optimise cutting plan</strong>.
+            A job cuts from the stock of its timber profile. Select one in the job panel, or add it
+            with its lengths on the timber profiles page. Then add your parts and press{' '}
+            <strong>Optimise</strong>.
           </p>
         </>
       )}
@@ -148,32 +168,15 @@ function Summary({ result }: { result: SolveResult }) {
         <strong className="stat-value">{formatMetres(result.totalStockUm)}</strong>
         <span className="stat-sub">{formatMetres(result.totalPartsUm)} of finished parts</span>
       </article>
-      <article className={`stat status ${result.proven ? 'proven' : 'approx'}`}>
-        <span className="stat-label">Search</span>
-        <strong className="stat-value">
-          <span className="dot" aria-hidden="true" />
-          {result.proven ? 'Optimal' : 'Best found'}
-        </strong>
-        <span className="stat-sub">
-          {formatDuration(result.elapsedMs)} · {result.nodes.toLocaleString('en-AU')} nodes
-          {result.engine ? ' · WASM' : ''}
-        </span>
-      </article>
     </section>
   )
 }
 
-function Tradeoff({
-  price,
-  waste,
-  view,
-  onView,
-}: {
-  price: SolveResult | null
-  waste: SolveResult | null
-  view: Objective
-  onView: (view: Objective) => void
-}) {
+/**
+ * What choosing the other objective would cost or save. The switch in the
+ * header flips between the two plans; this says why you might.
+ */
+function TradeoffLine({ price, waste }: { price: SolveResult | null; waste: SolveResult | null }) {
   if (!price || !waste) return null
   const priceOk = !price.infeasible && price.boards.length > 0
   const wasteOk = !waste.infeasible && waste.boards.length > 0
@@ -186,57 +189,18 @@ function Tradeoff({
 
   let note: string
   if (samePlan) {
-    note = 'Both objectives agree: this plan is the cheapest and uses the least material.'
+    note = 'This plan is both the cheapest and the least wasteful.'
   } else if (costDelta === 0) {
-    note = `Both cost the same, but the least-waste plan saves ${formatLength(wasteDelta)}.`
+    note = `The least-waste plan costs the same and saves ${formatLength(wasteDelta)} of material.`
   } else if (wasteDelta === 0) {
-    note = `The cheapest plan also uses the least material, saving ${formatMoney(costDelta)}.`
+    note = `The least-waste plan wastes no less, and costs ${formatMoney(costDelta)} more.`
   } else {
-    note = `Cheapest saves ${formatMoney(
-      costDelta,
-    )}, but the least-waste plan saves ${formatLength(wasteDelta)} of material.`
+    note = `The least-waste plan costs ${formatMoney(costDelta)} more and wastes ${formatLength(
+      wasteDelta,
+    )} less.`
   }
 
-  return (
-    <section className="card tradeoff">
-      <div className="tradeoff-head">
-        <div>
-          <h2>Price vs waste</h2>
-          <p>Both objectives are solved on every run.</p>
-        </div>
-        <span className={`trade-badge${samePlan ? ' same' : ''}`}>
-          {samePlan ? 'Same plan' : 'Trade-off'}
-        </span>
-      </div>
-      <div className="tradeoff-grid">
-        <button
-          type="button"
-          className={`trade-option${view === 'price' ? ' active' : ''}`}
-          onClick={() => onView('price')}
-          aria-pressed={view === 'price'}
-        >
-          <span className="trade-label">Cheapest</span>
-          <strong>{formatMoney(price.totalPriceCents)}</strong>
-          <span className="trade-sub">
-            {formatLength(price.wasteUm)} waste · {price.boards.length} pieces
-          </span>
-        </button>
-        <button
-          type="button"
-          className={`trade-option${view === 'waste' ? ' active' : ''}`}
-          onClick={() => onView('waste')}
-          aria-pressed={view === 'waste'}
-        >
-          <span className="trade-label">Least waste</span>
-          <strong>{formatMoney(waste.totalPriceCents)}</strong>
-          <span className="trade-sub">
-            {formatLength(waste.wasteUm)} waste · {waste.boards.length} pieces
-          </span>
-        </button>
-      </div>
-      <p className="trade-note">{note}</p>
-    </section>
-  )
+  return <p className="tradeoff-line">{note}</p>
 }
 
 function ShoppingList({ job, result }: { job: Job; result: SolveResult }) {
@@ -317,8 +281,8 @@ function MaterialBreakdown({
         ))}
       </ul>
       <p className="material-note">
-        Offcuts under {formatLength(minRemnantUm)} count as scrap. Raise the minimum offcut in
-        setup if you keep shorter pieces.
+        Offcuts under {formatLength(minRemnantUm)} count as scrap. The minimum is set in the
+        project setup.
       </p>
     </section>
   )
@@ -350,9 +314,7 @@ function CutPlan({ job, result }: { job: Job; result: SolveResult }) {
       <div className="plan-head">
         <div>
           <h2>Cutting plan</h2>
-          <p>
-            {result.boards.length} stock pieces · cut from the stock you selected
-          </p>
+          <p>{result.boards.length} stock pieces</p>
         </div>
         <div className="plan-actions no-print">
           <button type="button" className="ghost small" onClick={copy}>
@@ -431,11 +393,20 @@ export function Results({
   onOptimise,
 }: ResultsProps) {
   const result = view === 'price' ? price : waste
+  const header = (
+    <ResultsHeader
+      view={view}
+      onView={onView}
+      price={price}
+      waste={waste}
+      result={result && job ? result : null}
+    />
+  )
 
   if (!result || !job) {
     return (
       <main className="results" aria-busy={solving}>
-        <ResultsHeader view={view} onView={onView} price={price} waste={waste} />
+        {header}
         <EmptyState
           solving={solving}
           error={error}
@@ -451,7 +422,8 @@ export function Results({
   return (
     <main className="results" aria-busy={solving}>
       {solving && <div className="progress-line" aria-hidden="true" />}
-      <ResultsHeader view={view} onView={onView} price={price} waste={waste} />
+      {header}
+      <TradeoffLine price={price} waste={waste} />
 
       {stale && (
         <div className="banner warn no-print">
@@ -481,7 +453,6 @@ export function Results({
       ) : (
         <>
           <Summary result={result} />
-          <Tradeoff price={price} waste={waste} view={view} onView={onView} />
 
           {unmakeable.length > 0 && (
             <section className="banner bad">

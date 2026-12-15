@@ -1,15 +1,15 @@
 :root {
   color-scheme: light;
-  --bg: #f5f1e8;
-  --surface: #fffdf8;
-  --surface-2: #f2ecdf;
-  --input-bg: #fffefa;
-  --ink: #23251f;
-  --muted: #6f7166;
-  --muted-2: #96958a;
-  --line: #e4dccd;
-  --line-strong: #d6ccba;
-  --line-stronger: #c5b9a3;
+  --bg: #f5f4f1;
+  --surface: #ffffff;
+  --surface-2: #f3f1ed;
+  --input-bg: #ffffff;
+  --ink: #1f201c;
+  --muted: #67685f;
+  --muted-2: #91928a;
+  --line: #e7e4de;
+  --line-strong: #d9d5cd;
+  --line-stronger: #c5c0b5;
   --accent: #b4601b;
   --accent-2: #96500f;
   --accent-strong: #8f4a10;
@@ -41,9 +41,8 @@
   --scrap-a: #e3d9c8;
   --scrap-b: #f3ede3;
   --scrap-ink: #6b6255;
-  --shadow: 0 1px 2px rgba(70, 50, 25, 0.04), 0 10px 28px -18px rgba(70, 50, 25, 0.35);
   --shadow-sm: 0 1px 2px rgba(70, 50, 25, 0.08);
-  --radius: 14px;
+  --radius: 12px;
   --font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
 }
@@ -51,15 +50,15 @@
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --bg: #141412;
-    --surface: #1d1c19;
-    --surface-2: #262420;
-    --input-bg: #1a1916;
+    --bg: #141413;
+    --surface: #1c1c1a;
+    --surface-2: #252522;
+    --input-bg: #1a1a18;
     --ink: #f1ece1;
     --muted: #a7a294;
     --muted-2: #7f7a6e;
-    --line: #322f28;
-    --line-strong: #413d34;
+    --line: #30302c;
+    --line-strong: #3f3f3a;
     --line-stronger: #514b3f;
     --accent: #e0903f;
     --accent-2: #c0752a;
@@ -92,8 +91,7 @@
     --scrap-a: #2b2822;
     --scrap-b: #34302a;
     --scrap-ink: #a8a294;
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 28px -18px rgba(0, 0, 0, 0.8);
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.45);
   }
 }
 
@@ -109,12 +107,9 @@ body {
   margin: 0;
   min-height: 100%;
   font-family: var(--font);
+  font-size: 13px;
   color: var(--ink);
-  background:
-    radial-gradient(900px 500px at 10% -10%, rgba(180, 96, 27, 0.09), transparent 60%),
-    radial-gradient(800px 500px at 100% 0%, rgba(47, 107, 82, 0.05), transparent 55%),
-    var(--bg);
-  background-attachment: fixed;
+  background: var(--bg);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -157,7 +152,7 @@ button {
   position: sticky;
   top: 0;
   z-index: 50;
-  background: color-mix(in srgb, var(--bg) 86%, transparent);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
   border-bottom: 1px solid var(--line);
   backdrop-filter: blur(14px) saturate(1.15);
 }
@@ -179,7 +174,7 @@ button {
 .brand {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 9px;
   min-width: 0;
 }
 
@@ -193,27 +188,15 @@ a.brand {
 .logo {
   display: block;
   flex: none;
-  border-radius: 9px;
-  box-shadow: 0 2px 8px -2px rgba(138, 74, 16, 0.5);
-}
-
-.brand-text {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.18;
-  min-width: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
 }
 
 .brand-name {
-  font-size: 17px;
-  font-weight: 720;
+  font-size: 16px;
+  font-weight: 700;
   letter-spacing: -0.015em;
-}
-
-.brand-tag {
-  font-size: 11px;
-  color: var(--muted);
-  white-space: nowrap;
 }
 
 .topbar-actions {
@@ -236,7 +219,7 @@ a.brand {
   display: flex;
   align-items: center;
   gap: 2px;
-  margin-left: 8px;
+  margin-left: 4px;
   padding-left: 12px;
   border-left: 1px solid var(--line);
 }
@@ -248,7 +231,7 @@ a.brand {
   padding: 6px 10px;
   border-radius: 8px;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
@@ -289,7 +272,7 @@ a.brand {
   background: var(--surface);
   color: var(--ink);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.12s ease, border-color 0.12s ease;
@@ -314,6 +297,35 @@ a.brand {
 .project-chevron {
   display: inline-flex;
   color: var(--muted);
+}
+
+/* The cutting setup every job in the project shares. */
+.project-setup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.project-setup:hover {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.project-setup svg {
+  flex: none;
 }
 
 /* ------------------------------------------------------------- job tabs */
@@ -382,12 +394,12 @@ a.brand {
   gap: 7px;
   min-width: 0;
   max-width: 190px;
-  padding: 4px 2px;
+  padding: 5px 2px;
   border: 0;
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -495,7 +507,7 @@ a.brand {
   background: var(--input-bg);
   color: var(--ink);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   outline: none;
 }
 
@@ -503,18 +515,28 @@ a.brand {
   display: flex;
   align-items: center;
   flex: none;
-  gap: 6px;
+  gap: 2px;
   margin-left: auto;
 }
 
+/* Quiet beside the tabs: they show their outline only when pointed at. */
 .workspace-actions .ghost {
-  padding: 5px 9px;
-  font-size: 11px;
+  padding: 6px 10px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.workspace-actions .ghost:hover {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink);
 }
 
 .workspace-actions .ghost svg {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
 }
 
 /* ---------------------------------------------------------------- buttons */
@@ -527,19 +549,17 @@ a.brand {
   background: var(--accent);
   color: #fff;
   border: 1px solid transparent;
-  padding: 9px 16px;
-  border-radius: 10px;
+  padding: 8px 16px;
+  border-radius: 9px;
   font-size: 13.5px;
-  font-weight: 640;
+  font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 2px 8px -3px rgba(90, 50, 10, 0.55);
   transition: background 0.15s ease, transform 0.08s ease;
 }
 
 @media (prefers-color-scheme: dark) {
   .primary {
     color: #1b1209;
-    box-shadow: 0 2px 10px -4px rgba(224, 144, 63, 0.5);
   }
 }
 
@@ -556,17 +576,6 @@ a.brand {
   cursor: progress;
 }
 
-.primary.stop {
-  background: var(--surface-2);
-  border-color: var(--line-strong);
-  color: var(--ink);
-  box-shadow: none;
-}
-
-.primary.stop:hover {
-  background: var(--line);
-}
-
 .ghost {
   display: inline-flex;
   align-items: center;
@@ -577,9 +586,9 @@ a.brand {
   padding: 8px 12px;
   border-radius: 9px;
   font-size: 12.5px;
-  font-weight: 550;
+  font-weight: 600;
   cursor: pointer;
-  transition: background 0.12s ease, border-color 0.12s ease;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
 .ghost:hover {
@@ -652,13 +661,13 @@ a.ghost {
 
 .input-panel {
   position: sticky;
-  top: 116px;
-  max-height: calc(100vh - 132px);
+  top: 112px;
+  max-height: calc(100vh - 128px);
   overflow-y: auto;
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
-  gap: 13px;
+  gap: 14px;
   padding-right: 5px;
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
@@ -673,9 +682,20 @@ a.ghost {
   border-radius: 999px;
 }
 
+/* The one primary action. It stays pinned to the foot of the panel, over
+   whatever scrolls beneath it. */
+.panel-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: -6px;
+  padding: 18px 0 2px;
+  background: linear-gradient(to bottom, transparent, var(--bg) 55%);
+}
+
 .results {
   position: relative;
-  scroll-margin-top: 116px;
+  scroll-margin-top: 112px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -690,7 +710,7 @@ a.ghost {
   gap: 18px;
   flex-wrap: wrap;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--muted-2);
 }
 
@@ -700,11 +720,10 @@ a.ghost {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  box-shadow: var(--shadow);
 }
 
 .panel-section {
-  padding: 15px 16px 14px;
+  padding: 16px;
 }
 
 .section-head {
@@ -717,31 +736,25 @@ a.ghost {
 
 .section-head h2 {
   margin: 0;
-  font-size: 13.5px;
-  font-weight: 660;
+  font-size: 14px;
+  font-weight: 650;
   letter-spacing: 0.005em;
 }
 
 .micro {
-  font-size: 10.5px;
+  font-size: 11.5px;
   color: var(--muted);
   white-space: nowrap;
 }
 
 /* ---------------------------------------------------------------- fields */
 
-.settings-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
 .stack {
   display: flex;
   flex-direction: column;
   gap: 5px;
   min-width: 0;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -754,12 +767,8 @@ a.ghost {
 
 .stack em {
   font-style: normal;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted-2);
-}
-
-.effort {
-  margin-top: 10px;
 }
 
 .field {
@@ -812,7 +821,7 @@ a.ghost {
 
 .helper {
   margin: 10px 0 0;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
   color: var(--muted);
 }
@@ -830,10 +839,10 @@ a.ghost {
 }
 
 .rows th {
-  padding: 0 4px 4px;
-  font-size: 9.5px;
-  font-weight: 640;
-  letter-spacing: 0.055em;
+  padding: 0 4px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--muted-2);
   text-align: left;
@@ -899,57 +908,82 @@ a.ghost {
 
 .solve-wide {
   width: 100%;
-  padding: 12px 16px;
-  font-size: 13.5px;
-}
-
-.how {
-  padding: 12px 15px;
-  font-size: 11.5px;
-  color: var(--muted);
-}
-
-.how summary {
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink);
-  list-style-position: outside;
-}
-
-.how-body p {
-  margin: 9px 0 0;
-  line-height: 1.55;
-}
-
-.how-body strong {
-  color: var(--ink);
+  padding: 11px 16px;
+  font-size: 14px;
 }
 
 /* ---------------------------------------------------------------- results header */
 
 .results-head {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
   padding-top: 2px;
 }
 
-.eyebrow {
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
-  color: var(--muted-2);
+.results-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-width: 0;
 }
 
 .results-title h1 {
-  margin: 3px 0 0;
-  font-size: 27px;
-  font-weight: 720;
-  letter-spacing: -0.03em;
-  line-height: 1.1;
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+/* How sure the plan is: proved the best there is, or the best found in the time. */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.badge .dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--muted-2);
+}
+
+.badge.ok {
+  background: var(--good-soft);
+  border-color: var(--good-line);
+  color: var(--good);
+}
+
+.badge.ok .dot {
+  background: var(--good);
+}
+
+.badge.warn {
+  background: var(--warn-soft);
+  border-color: var(--warn-line);
+  color: var(--warn-ink);
+}
+
+.badge.warn .dot {
+  background: var(--warn);
+}
+
+.badge-time {
+  font-weight: 500;
+  opacity: 0.85;
 }
 
 .mode-tabs {
@@ -965,8 +999,8 @@ a.ghost {
   border: 0;
   background: transparent;
   color: var(--muted);
-  font-size: 12px;
-  font-weight: 620;
+  font-size: 12.5px;
+  font-weight: 600;
   padding: 6px 14px;
   border-radius: 7px;
   cursor: pointer;
@@ -992,7 +1026,7 @@ a.ghost {
 
 .stats {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -1001,23 +1035,22 @@ a.ghost {
   flex-direction: column;
   gap: 3px;
   min-width: 0;
-  padding: 13px 15px 14px;
+  padding: 14px 16px 15px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
-  box-shadow: var(--shadow);
 }
 
 .stat-label {
-  font-size: 9.5px;
-  font-weight: 650;
-  letter-spacing: 0.09em;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--muted);
 }
 
 .stat-value {
-  font-size: 24px;
+  font-size: 26px;
   font-weight: 700;
   letter-spacing: -0.03em;
   line-height: 1.15;
@@ -1028,7 +1061,7 @@ a.ghost {
 }
 
 .stat-sub {
-  font-size: 10.5px;
+  font-size: 11.5px;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -1049,135 +1082,13 @@ a.ghost {
   color: var(--hero-muted);
 }
 
-.stat.status .stat-value {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 17px;
-}
-
-.stat .dot {
-  width: 8px;
-  height: 8px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--muted-2);
-}
-
-.stat.proven .dot {
-  background: var(--good);
-  box-shadow: 0 0 0 3px var(--good-soft);
-}
-
-.stat.approx .dot {
-  background: var(--warn);
-  box-shadow: 0 0 0 3px var(--warn-soft);
-}
-
 /* ---------------------------------------------------------------- trade-off */
 
-.tradeoff {
-  padding: 16px;
-}
-
-.tradeoff-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.tradeoff-head h2 {
-  margin: 0;
-  font-size: 14px;
-  letter-spacing: -0.01em;
-}
-
-.tradeoff-head p {
-  margin: 2px 0 0;
-  font-size: 11.5px;
-  color: var(--muted);
-}
-
-.trade-badge {
-  flex: none;
-  padding: 3px 9px;
-  border: 1px solid var(--accent-line);
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: 0.02em;
-}
-
-.trade-badge.same {
-  background: var(--good-soft);
-  border-color: var(--good-line);
-  color: var(--good);
-}
-
-.tradeoff-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin-top: 12px;
-}
-
-.trade-option {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  padding: 10px 13px;
-  border: 1.5px solid transparent;
-  border-radius: 10px;
-  background: var(--surface-2);
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 0.12s ease, background 0.12s ease;
-}
-
-.trade-option:hover {
-  border-color: var(--line-strong);
-}
-
-.trade-option.active {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-}
-
-.trade-label {
-  font-size: 9.5px;
-  font-weight: 650;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.trade-option strong {
-  font-size: 19px;
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  font-variant-numeric: tabular-nums;
-}
-
-.trade-sub {
-  font-size: 10.5px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.trade-note {
-  margin: 11px 0 0;
-  padding-top: 10px;
-  border-top: 1px dashed var(--line);
-  font-size: 11.5px;
-  line-height: 1.45;
+/* What choosing the other objective would cost or save, in a line. */
+.tradeoff-line {
+  margin: -8px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
   color: var(--muted);
 }
 
@@ -1207,8 +1118,8 @@ a.ghost {
 
 .card-head h2 {
   margin: 0;
-  font-size: 13.5px;
-  font-weight: 660;
+  font-size: 14px;
+  font-weight: 650;
 }
 
 .shop-list {
@@ -1232,20 +1143,20 @@ a.ghost {
   flex-direction: column;
   gap: 1px;
   min-width: 0;
-  font-size: 12px;
-  font-weight: 550;
+  font-size: 12.5px;
+  font-weight: 600;
 }
 
 .shop-name em {
   font-style: normal;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 400;
   color: var(--muted);
 }
 
 .shop-qty {
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: 11.5px;
   color: var(--muted);
 }
 
@@ -1253,7 +1164,7 @@ a.ghost {
   min-width: 58px;
   text-align: right;
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1265,12 +1176,12 @@ a.ghost {
   margin-top: 2px;
   padding-top: 9px;
   border-top: 2px solid var(--ink);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .shop-total strong {
-  font-size: 15px;
+  font-size: 16px;
   letter-spacing: -0.015em;
 }
 
@@ -1311,10 +1222,11 @@ a.ghost {
   background: var(--surface-2);
 }
 
+/* One column: each line has its label in full, then its length and share. */
 .material-legend {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px 16px;
+  grid-template-columns: 1fr;
+  gap: 7px;
   margin: 12px 0 0;
   padding: 0;
   list-style: none;
@@ -1325,7 +1237,7 @@ a.ghost {
   align-items: center;
   gap: 7px;
   min-width: 0;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .swatch {
@@ -1349,14 +1261,14 @@ a.ghost {
   gap: 5px;
   margin-left: auto;
   font-family: var(--mono);
-  font-size: 9.5px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .mat-value em {
   font-style: normal;
-  font-size: 9px;
+  font-size: 10.5px;
   color: var(--muted-2);
 }
 
@@ -1364,7 +1276,7 @@ a.ghost {
   margin: 12px 0 0;
   padding-top: 9px;
   border-top: 1px dashed var(--line);
-  font-size: 10.5px;
+  font-size: 11.5px;
   line-height: 1.45;
   color: var(--muted);
 }
@@ -1400,7 +1312,7 @@ a.ghost {
 
 .plan-head p {
   margin: 2px 0 0;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -1414,7 +1326,7 @@ a.ghost {
   flex-wrap: wrap;
   gap: 14px;
   padding: 0 2px;
-  font-size: 10.5px;
+  font-size: 11.5px;
   color: var(--muted);
 }
 
@@ -1472,23 +1384,23 @@ a.ghost {
 .group-title h3 {
   margin: 0;
   font-size: 13px;
-  font-weight: 660;
+  font-weight: 650;
 }
 
 .group-meta {
-  font-size: 10.5px;
+  font-size: 11.5px;
   color: var(--muted);
 }
 
 .group-cost {
   flex: none;
-  font-size: 10.5px;
+  font-size: 11.5px;
   color: var(--muted);
   white-space: nowrap;
 }
 
 .group-cost strong {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--ink);
 }
 
@@ -1509,10 +1421,10 @@ a.ghost {
 
 .board-index {
   flex: none;
-  width: 20px;
+  width: 22px;
   padding-top: 10px;
   font-family: var(--mono);
-  font-size: 9.5px;
+  font-size: 11px;
   color: var(--muted-2);
 }
 
@@ -1569,7 +1481,7 @@ a.ghost {
 
 .seg-label {
   padding: 0 3px;
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1585,19 +1497,19 @@ a.ghost {
 
 .sequence {
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 11.5px;
   color: var(--muted);
   overflow-wrap: anywhere;
 }
 
 .offcut-pill {
   flex: none;
-  padding: 2px 7px;
+  padding: 2px 8px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1617,7 +1529,7 @@ a.ghost {
   padding: 10px 13px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.5;
 }
 
@@ -1663,7 +1575,7 @@ a.ghost {
 
 .callout p {
   margin: 0;
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.5;
 }
 
@@ -1679,7 +1591,7 @@ a.ghost {
   align-items: flex-start;
   gap: 6px;
   margin: 0;
-  font-size: 10.5px;
+  font-size: 11.5px;
   line-height: 1.5;
   color: var(--muted);
 }
@@ -1715,7 +1627,7 @@ a.ghost {
 .empty-state p {
   max-width: 460px;
   margin: 0;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.55;
   color: var(--muted);
 }
@@ -1820,7 +1732,7 @@ a.ghost {
 .modal-head p {
   max-width: 470px;
   margin: 3px 0 0;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.45;
   color: var(--muted);
 }
@@ -1865,7 +1777,7 @@ a.ghost {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -1945,7 +1857,7 @@ a.ghost {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 650;
 }
 
@@ -1953,7 +1865,7 @@ a.ghost {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -1964,7 +1876,7 @@ a.ghost {
   border-radius: 999px;
   background: var(--surface);
   color: var(--accent-strong);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 650;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -1973,7 +1885,7 @@ a.ghost {
 .project-rename {
   flex: 1;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .save-as-panel {
@@ -1988,7 +1900,7 @@ a.ghost {
 }
 
 .save-as-label {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -2001,7 +1913,22 @@ a.ghost {
 .primary.small {
   padding: 6px 10px;
   border-radius: 8px;
-  font-size: 11.5px;
+  font-size: 12px;
+}
+
+/* The project's setup. */
+.setup-fields {
+  padding-top: 6px;
+}
+
+.setup-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.setup-fields .helper {
+  margin-top: 14px;
 }
 
 /* ---------------------------------------------------------------- pages */
@@ -2022,14 +1949,14 @@ a.ghost {
 
 .page-head h1 {
   margin: 0;
-  font-size: 22px;
+  font-size: 24px;
   letter-spacing: -0.02em;
 }
 
 .page-head p {
   max-width: 540px;
   margin: 5px 0 0;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.5;
   color: var(--muted);
 }
@@ -2038,12 +1965,12 @@ a.ghost {
 
 /* The job’s profile picker; a shade smaller than the setting fields to fit the list. */
 .profile-picker {
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 /* What a job cuts from: its profile’s stock, for looking at. */
 .stock-summary {
-  margin: 10px 0 0;
+  margin: 12px 0 0;
   padding: 0;
   list-style: none;
   border: 1px solid var(--line);
@@ -2057,7 +1984,7 @@ a.ghost {
   gap: 10px;
   align-items: baseline;
   padding: 6px 9px;
-  font-size: 11.5px;
+  font-size: 12px;
   background: var(--surface-2);
 }
 
@@ -2090,8 +2017,8 @@ a.ghost {
 
 .stock-field h3 {
   margin: 0;
-  font-size: 12.5px;
-  font-weight: 660;
+  font-size: 13px;
+  font-weight: 650;
 }
 
 .profiles-body {
@@ -2157,10 +2084,6 @@ a.ghost {
     grid-template-columns: 390px minmax(0, 1fr);
     gap: 18px;
   }
-
-  .stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 1040px) {
@@ -2168,6 +2091,7 @@ a.ghost {
     grid-template-columns: 1fr;
   }
 
+  /* The panel scrolls with the page, so its action simply follows the inputs. */
   .input-panel {
     position: static;
     max-height: none;
@@ -2175,21 +2099,15 @@ a.ghost {
     padding-right: 0;
   }
 
+  .panel-foot {
+    position: static;
+    margin-top: 0;
+    padding: 0;
+    background: none;
+  }
+
   .analysis-grid {
     grid-template-columns: 1fr;
-  }
-
-  .settings-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .effort {
-    max-width: 280px;
-  }
-
-  /* The navigation takes the tagline’s place until there is room for both. */
-  .brand-tag {
-    display: none;
   }
 }
 
@@ -2202,18 +2120,8 @@ a.ghost {
     gap: 6px;
   }
 
-  .topbar-actions .primary {
-    gap: 0;
-    padding: 7px 11px;
-    font-size: 12px;
-  }
-
-  .topbar-actions .primary svg {
-    display: none;
-  }
-
-  /* Room is short on a phone: the profiles link is its icon alone, and "Jobs"
-     only shows as the way back from the profiles page. */
+  /* Room is short on a phone: the profiles link and the setup are their icons
+     alone, and "Jobs" only shows as the way back from the profiles page. */
   .main-nav {
     margin-left: 0;
     padding-left: 8px;
@@ -2223,8 +2131,13 @@ a.ghost {
     padding: 6px 8px;
   }
 
-  .nav-long {
+  .nav-long,
+  .project-setup span {
     display: none;
+  }
+
+  .project-setup {
+    padding: 6px;
   }
 
   .nav-link.jobs.active {
@@ -2263,8 +2176,8 @@ a.ghost {
   }
 
   .workspace-actions .ghost {
-    padding: 5px 7px;
-    font-size: 10.5px;
+    padding: 6px 8px;
+    font-size: 12px;
   }
 
   .workspace-actions .ghost svg {
@@ -2289,10 +2202,10 @@ a.ghost {
   }
 
   .project-switcher {
-    max-width: 120px;
+    max-width: 130px;
     gap: 5px;
     padding: 5px 7px;
-    font-size: 11px;
+    font-size: 12px;
   }
 
   .project-switcher-name {
@@ -2349,19 +2262,25 @@ a.ghost {
   }
 
   .results-title h1 {
-    font-size: 23px;
+    font-size: 21px;
   }
 
+  /* The price leads, full width; the other two share the row beneath it. */
   .stats {
     grid-template-columns: 1fr 1fr;
   }
 
-  .stat-value {
-    font-size: 20px;
+  .stat.hero {
+    grid-column: 1 / -1;
   }
 
-  .tradeoff-grid {
-    grid-template-columns: 1fr;
+  .stat-value {
+    font-size: 22px;
+  }
+
+  /* Two to a row leaves less room, so a sub-line may wrap rather than clip. */
+  .stat-sub {
+    white-space: normal;
   }
 
   .plan-head {
@@ -2379,31 +2298,22 @@ a.ghost {
     height: 26px;
   }
 
-  .material-legend {
+  .setup-grid {
     grid-template-columns: 1fr;
   }
 
-  .settings-grid {
-    grid-template-columns: 1fr 1fr;
+  .setup-grid .span-two {
+    grid-column: auto;
   }
 
   .board-index {
-    width: 16px;
+    width: 18px;
   }
 }
 
 @media (max-width: 430px) {
-  .stats {
-    grid-template-columns: 1fr;
-  }
-
   .brand-name {
     font-size: 15px;
-  }
-
-  .logo {
-    width: 28px;
-    height: 28px;
   }
 }
 
@@ -2417,8 +2327,7 @@ a.ghost {
   :root {
     --bg: #ffffff;
     --surface: #ffffff;
-    --surface-2: #f4f1ea;
-    --shadow: none;
+    --surface-2: #f4f2ee;
     --shadow-sm: none;
   }
 
@@ -2435,7 +2344,7 @@ a.ghost {
   .plan-actions,
   .no-print,
   .app-footer,
-  .tradeoff,
+  .tradeoff-line,
   .notes {
     display: none !important;
   }
@@ -2451,7 +2360,6 @@ a.ghost {
   }
 
   .card {
-    box-shadow: none;
     border-color: #d8d0c2;
     break-inside: avoid;
   }
@@ -2463,6 +2371,6 @@ a.ghost {
   }
 
   .stats {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(3, 1fr);
   }
 }

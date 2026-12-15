@@ -37,7 +37,8 @@ export function PlusIcon() {
   )
 }
 
-export function BoltIcon() {  return (
+export function BoltIcon() {
+  return (
     <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
       <path
         d="M9.2 1.5 3.4 9h3.4l-.8 5.5L12.6 6.8H9.2l0-5.3Z"
@@ -119,6 +120,21 @@ export function ChevronDownIcon() {
   return (
     <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
       <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+/** Sliders: the setup a project's jobs share. */
+export function SettingsIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path
+        d="M2 5h7.2M12.8 5H14M2 11h1.2M6.8 11H14M11 3.2v3.6M5 9.2v3.6"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+      />
     </svg>
   )
 }

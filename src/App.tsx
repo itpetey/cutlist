@@ -7,9 +7,18 @@ import { NewJobDialog } from './components/NewJobDialog'
 import { ProjectsDialog } from './components/ProjectsDialog'
 import { Results } from './components/Results'
 import { TimberProfilesPage } from './components/TimberProfilesPage'
+import { SetupDialog } from './components/SetupDialog'
 import { WorkspaceTabs } from './components/WorkspaceTabs'
-import { BoltIcon, ChevronDownIcon, FolderIcon, StopIcon } from './components/icons'
-import { blankJob, buildSolverInput, jobKey, uid, type Job } from './lib/job'
+import { ChevronDownIcon, FolderIcon, SettingsIcon } from './components/icons'
+import {
+  blankJob,
+  buildSolverInput,
+  defaultSettings,
+  jobKey,
+  uid,
+  type Job,
+  type JobSettings,
+} from './lib/job'
 import type { Objective, SolveResult, SolverInput, SolverWorkerReply } from './lib/solverTypes'
 import {
   blankWorkspace,
@@ -54,6 +63,8 @@ import {
   isTabStale,
   newJobName,
   MAX_TAB_NAME,
+  tabsWithSettings,
+  withSettings,
   type JobTab,
   type Workspace,
 } from './lib/workspace'
@@ -153,6 +164,7 @@ export function App() {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [projectsOpen, setProjectsOpen] = useState(false)
   const [newJobOpen, setNewJobOpen] = useState(false)
+  const [setupOpen, setSetupOpen] = useState(false)
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null)
   const [storageWarning, setStorageWarning] = useState<string | null>(null)
   const [sync, setSync] = useState<SyncStatus>({
@@ -236,11 +248,10 @@ export function App() {
   const activeTabId = workspace?.activeTabId ?? ''
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0]
 
-  const anySolving = solvingIds.size > 0
   const activeSolving = activeTab ? solvingIds.has(activeTab.id) : false
   const activeError = activeTab ? (errors[activeTab.id] ?? null) : null
 
-  // A job is solved, and judged current, with the stock of its profile.
+  // A job is solved, and judged current, with the project's setup and the stock of its profile.
   const profileById = useMemo(
     () => Object.fromEntries(profiles.map((profile) => [profile.id, profile])),
     [profiles],
@@ -249,21 +260,18 @@ export function App() {
     (tab: JobTab) => (tab.profileId ? profileById[tab.profileId] : undefined),
     [profileById],
   )
-  const jobOf = useCallback((tab: JobTab) => effectiveJob(tab, profileOf(tab)), [profileOf])
-  const activeStale = activeTab ? isTabStale(activeTab, profileOf(activeTab)) : false
-
-  const runnableCount = useMemo(
-    () =>
-      tabs.filter(
-        (tab) => hasSomethingToCut(jobOf(tab)) && (!isTabSolved(tab, profileOf(tab)) || !!errors[tab.id]),
-      ).length,
-    [tabs, errors, jobOf, profileOf],
+  const settings = workspace?.settings ?? defaultSettings()
+  const jobOf = useCallback(
+    (tab: JobTab) => effectiveJob(tab, profileOf(tab), settings),
+    [profileOf, settings],
   )
-
-  const summaries = useMemo(
-    () => projectSummaries(library, (tab) => isTabSolved(tab, profileOf(tab))),
-    [library, profileOf],
+  const solvedNow = useCallback(
+    (tab: JobTab) => isTabSolved(tab, profileOf(tab), settings),
+    [profileOf, settings],
   )
+  const activeStale = activeTab ? isTabStale(activeTab, profileOf(activeTab), settings) : false
+
+  const summaries = useMemo(() => projectSummaries(library, solvedNow), [library, solvedNow])
 
   /**
    * All workspace mutations go through this helper so the active project's
@@ -294,7 +302,8 @@ export function App() {
   const setTabs = useCallback(
     (updater: (tabs: JobTab[]) => JobTab[]) => {
       updateActiveWorkspace((current) => {
-        const nextTabs = updater(current.tabs)
+        // Whatever setup a job arrives with, it cuts with the project's.
+        const nextTabs = tabsWithSettings(updater(current.tabs), current.settings)
         // Updaters map over the tabs, so one that matched nothing still returns
         // a new array. That is not an edit: it must not mark the project changed.
         const unchanged =
@@ -303,6 +312,13 @@ export function App() {
         return unchanged ? current : { ...current, tabs: nextTabs }
       })
     },
+    [updateActiveWorkspace],
+  )
+
+  /** Changes the project's setup, for every job in it. */
+  const updateSettings = useCallback(
+    (patch: Partial<JobSettings>) =>
+      updateActiveWorkspace((current) => withSettings(current, { ...current.settings, ...patch })),
     [updateActiveWorkspace],
   )
 
@@ -460,41 +476,7 @@ export function App() {
     [startRun, solveOne, setTabs],
   )
 
-  const solveAll = useCallback(async () => {
-    if (solvingIds.size > 0) {
-      cancelAll()
-      return
-    }
-
-    const todo: SolveItem[] = tabs
-      .filter(
-        (tab) => hasSomethingToCut(jobOf(tab)) && (!isTabSolved(tab, profileOf(tab)) || !!errors[tab.id]),
-      )
-      .map((tab) => ({ id: tab.id, job: jobOf(tab) }))
-    if (todo.length === 0) return
-
-    const token = startRun()
-    setSolvingIds(new Set(todo.map((item) => item.id)))
-
-    let cursor = 0
-    const cores =
-      typeof navigator !== 'undefined' && navigator.hardwareConcurrency
-        ? navigator.hardwareConcurrency
-        : 4
-    const concurrency = Math.max(1, Math.min(2, Math.floor(cores / 2)))
-
-    const runner = async () => {
-      while (cursor < todo.length) {
-        if (token !== runTokenRef.current) return
-        const item = todo[cursor++]
-        await solveOne(item, token)
-      }
-    }
-
-    await Promise.all(Array.from({ length: Math.min(concurrency, todo.length) }, () => runner()))
-    if (token === runTokenRef.current) setSolvingIds(new Set())
-  }, [tabs, errors, solvingIds, startRun, solveOne, cancelAll, jobOf, profileOf])
-
+  // A loaded job that has never been solved with the current inputs is solved once, on the open tab.
   useEffect(() => {
     if (startedRef.current) return
     startedRef.current = true
@@ -507,7 +489,7 @@ export function App() {
     const tab =
       project.workspace.tabs.find((candidate) => candidate.id === project.workspace.activeTabId) ??
       project.workspace.tabs[0]
-    if (!tab || isTabSolved(tab, profileOf(tab))) return
+    if (!tab || isTabSolved(tab, profileOf(tab), project.workspace.settings)) return
     if (hasSomethingToCut(jobOf(tab))) void runSingle(tab.id, jobOf(tab), false)
   }, [runSingle, jobOf, profileOf])
 
@@ -746,29 +728,7 @@ export function App() {
   const workspacePage = (
     <>
       <div className="sticky-header">
-        <AppHeader
-          actions={
-            <button
-              type="button"
-              className={anySolving ? 'primary stop' : 'primary'}
-              onClick={() => {
-                if (anySolving) cancelAll()
-                else if (activeTab) void runSingle(activeTab.id, jobOf(activeTab), true)
-              }}
-              disabled={!activeTab}
-            >
-              {anySolving ? (
-                <>
-                  <StopIcon /> Stop all
-                </>
-              ) : (
-                <>
-                  <BoltIcon /> Optimise
-                </>
-              )}
-            </button>
-          }
-        >
+        <AppHeader>
           <button
             type="button"
             className="project-switcher"
@@ -784,23 +744,30 @@ export function App() {
               <ChevronDownIcon />
             </span>
           </button>
+          <button
+            type="button"
+            className="project-setup"
+            onClick={() => setSetupOpen(true)}
+            aria-label="Project setup"
+            title="Cutting setup for every job in this project"
+          >
+            <SettingsIcon />
+            <span>Setup</span>
+          </button>
         </AppHeader>
 
         <WorkspaceTabs
           tabs={tabs}
           profileById={profileById}
+          settings={settings}
           activeId={activeTab?.id ?? ''}
           solvingIds={solvingIds}
           errors={errors}
-          runnableCount={runnableCount}
-          anySolving={anySolving}
           onSelect={setActiveTabId}
           onAdd={openNewJob}
           onClose={closeTab}
           onRename={renameTab}
           onDuplicate={duplicateActive}
-          onSolveAll={() => void solveAll()}
-          onStop={cancelAll}
         />
       </div>
 
@@ -837,6 +804,15 @@ export function App() {
       )}
 
       <AppFooter sync={sync} note="Prices in AUD per stock piece." />
+
+      <SetupDialog
+        open={setupOpen}
+        projectName={activeProject?.name ?? 'Project'}
+        jobCount={tabs.length}
+        settings={settings}
+        onChange={updateSettings}
+        onClose={() => setSetupOpen(false)}
+      />
 
       <ProjectsDialog
         open={projectsOpen}

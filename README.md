@@ -12,13 +12,12 @@ Most cut-list calculators minimise waste only. Cutlist prices every stock piece 
 
 - Timber profiles hold the stock: lengths with **price per piece**, and an optional quantity limit (blank = unlimited).
 - Parts with labels, lengths and quantities.
-- Kerf / blade width, left and right end trims, and a minimum reusable offcut.
+- **Project setup.** Kerf / blade width, left and right end trims, a minimum reusable offcut and the solver's effort, set once per project and shared by every job in it.
 - Exact branch-and-bound search over cutting patterns.
 - **Named projects.** The switcher in the header opens a project manager: save the open tabs as a project, switch between projects, rename, duplicate or delete them. The active project auto-saves, so everything is restored after a reload or browser restart.
 - **Multiple job tabs per project.** Each tab keeps its own parts, settings, results and price/waste view, and cuts from the timber profile it selects. Add, rename (double-click), duplicate and close jobs.
 - **Timber profiles.** Each job cuts from the stock of one timber profile: its size (thickness, width, species) and the lengths and prices it can be bought in. Keep profiles on the **Timber profiles** page, pick one when you add a job, and change it at any time. Editing a profile updates every job that uses it.
 - **Server sync.** Projects and timber profiles save to the browser first and also sync to a small server, so they follow you between browsers and devices. Work offline and the changes sync when the server is back. Run it with Docker or `npm start`.
-- **Parallel Solve all.** Solves every stale or unsolved tab at once, with a small CPU-aware concurrency limit and per-tab progress dots.
 - **Explicit saving too.** Everything auto-saves continuously and the project manager has **Save now** plus a saved-at indicator.
 - **Proven optimal** badge when the search completes; honest **best found** status otherwise.
 - Visual board diagrams, per-board cut sequences, shopping list, and a material breakdown.
@@ -48,7 +47,7 @@ Choosing the cheapest *per metre* stock is not the same as choosing the cheapest
 - cheap limited stock (offcuts) versus an unlimited length
 - the extra material a lower price may cost you
 
-The **Price vs waste** card shows both plans and the trade-off. For example, for a shelving job that can be cut either from four cheap 1.2 m offcuts or from full-length boards:
+A line under the plan's title sums up the trade-off between the two plans, and the switch beside the title flips between them. For example, for a shelving job that can be cut either from four cheap 1.2 m offcuts or from full-length boards:
 
 | Plan | Price | Waste |
 | --- | ---: | ---: |
@@ -78,6 +77,15 @@ Projects and timber profiles are saved to browser `localStorage` first, so the a
 - If a record was changed elsewhere in the meantime, the server refuses the update. The app keeps the server's version and saves your unsynced copy as a new **“Name (recovered)”** project or profile, so neither version is lost.
 - Changes made while the server is unreachable stay queued in the browser and sync when it is back. Other devices' changes appear the next time the page loads or the network reconnects.
 - Which project is open is a per-browser preference and is not synced.
+
+## Project setup
+
+The cutting setup belongs to the project, not to the job: **Setup**, beside the project's name in the header, opens it. It holds the kerf / blade width, the left and right end trims, the minimum length for an offcut to count as reusable, and the solver's effort.
+
+- Every job in the project is cut and solved with it, so one saw setting serves a whole cut list.
+- Changing it is a change of inputs, like editing a part: the project's solved plans are marked out of date and keep their old plan on view until they are optimised again.
+- **Save current tabs as…** copies it with the tabs, so the copy starts out cutting exactly as the original did and can then be given its own setup.
+- A project saved before the setup was shared, when each job carried its own, takes the setup of the job that was open at the time. A job that had been cut with another setup is marked out of date; nothing is lost.
 
 ## Timber profiles
 
@@ -134,7 +142,6 @@ The strip under the header is a set of workspace tabs for the **active project**
 - **+** adds a job: a dialog asks for its timber profile (see [Timber profiles](#timber-profiles)) and its name. The name starts as the profile's; a job can also start with no profile.
 - **Duplicate** copies the active job and its solved plan; edit the copy's prices or quantities and optimise it to compare.
 - Double-click a tab name, or use **Rename**, to rename it.
-- **Solve all (n)** runs every tab whose inputs have changed or that has never been solved. Jobs run in parallel with a concurrency limit based on the CPU (normally two at a time, each solving price and waste together).
 - A dot shows each tab's state: grey = not solved, amber = inputs changed, green = up to date, red = error. A spinner means it is solving.
 - Closing the last remaining tab is disabled; add a new tab first if you want to start over.
 
@@ -183,7 +190,7 @@ npm test
 - `src/lib/job.test.ts` checks that the canonical job key survives save/reload and changes when inputs change, so tabs do not lose their plans on reload.
 - `src/lib/projects.test.ts` checks project save/restore, migration of the previous workspace into Project 1, solved-plan persistence and copy-isolation of tab ids.
 - `src/lib/timberProfiles.test.ts` checks timber profile save/restore and normalisation, their stock rows, the carry-over from the earlier stock profiles, and the count of jobs using each profile.
-- `src/lib/workspace.test.ts` checks that each job keeps its selected profile through a save and reload, that a job is cut from its profile's stock and keeps none of its own, when a solved plan counts as stale, and how new jobs are named.
+- `src/lib/workspace.test.ts` checks that each job keeps its selected profile through a save and reload, that a job is cut from its profile's stock and keeps none of its own, when a solved plan counts as stale, how new jobs are named, and that a project's cutting setup is shared by its jobs, reaches those saved before it was shared, and marks their plans out of date when it changes.
 - `src/lib/remote.test.ts` drives the sync engine against a fake server: start-up reconcile, offline queues, revision conflicts and recovery copies, lost replies, and edits or deletions made while a sync is running.
 - `server/index.test.ts` runs the real server over HTTP against a temporary database: the API contract, validation, preconditions, access rules, static serving, persistence across a restart, and the rename of the old stock-profiles table.
 
@@ -216,14 +223,14 @@ node scripts/bench-wasm.mjs
 src/
   main.tsx               mounts the app in its router
   App.tsx                app state, workers, persistence, sync wiring, and the two pages' wiring
-  components/            inputs, results, board bars, workspace tabs, project manager, new-job dialog, timber profiles page, stock rows, shared header and footer, icons
+  components/            inputs, results, board bars, workspace tabs, project manager, new-job dialog, project setup dialog, timber profiles page, stock rows, shared header and footer, icons
   lib/
     solverTypes.ts        shared wire types for the WASM solver
     solver.worker.ts      loads WASM and runs it off the main thread
     projects.ts           project library, persistence and migration
     timberProfiles.ts     timber profiles, the jobs using them, and their browser persistence
     remote.ts             sync engine, server API client and pending-change state
-    workspace.ts          job tabs and workspace normalisation
+    workspace.ts          job tabs, the cutting setup they share, and workspace normalisation
     job.ts                rows, defaults, unit conversion
     format.ts             mm / m / AUD formatting
     planText.ts           copyable plan text

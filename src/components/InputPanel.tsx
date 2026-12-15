@@ -1,20 +1,12 @@
 import { Link } from 'react-router'
 import { NumField } from './NumField'
-import { PlusIcon, TrashIcon } from './icons'
-import {
-  formatNumber,
-  newPart,
-  TIME_LIMITS,
-  type Job,
-  type JobSettings,
-  type PartRow,
-  type StockRow,
-} from '../lib/job'
+import { BoltIcon, PlusIcon, StopIcon, TrashIcon } from './icons'
+import { formatNumber, newPart, type Job, type PartRow, type StockRow } from '../lib/job'
 import { formatMoney } from '../lib/format'
 import { profileDimension, type TimberProfileSummary } from '../lib/timberProfiles'
 
 interface InputPanelProps {
-  /** What the user types into the job: its parts and settings. Its stock is its profile's. */
+  /** What the user types into the job: its parts. Its stock is its profile's; its setup is the project's. */
   job: Job
   onChange: (job: Job) => void
   onOptimise: () => void
@@ -63,17 +55,14 @@ export function InputPanel({
   profiles,
   onProfileChange,
 }: InputPanelProps) {
-  const patchSettings = (patch: Partial<JobSettings>) =>
-    onChange({ ...job, settings: { ...job.settings, ...patch } })
-
   const patchPart = (id: string, patch: Partial<PartRow>) =>
     onChange({
       ...job,
       parts: job.parts.map((p) => (p.id === id ? { ...p, ...patch } : p)),
     })
 
-  const removePart = (id: string) =>
-    onChange({ ...job, parts: job.parts.filter((p) => p.id !== id) })
+  const removePart = (id: string) => onChange({ ...job, parts: job.parts.filter((p) => p.id !== id) })
+  const pieceCount = job.parts.reduce((n, p) => n + (p.qty > 0 ? p.qty : 0), 0)
 
   const profile = profiles.find((candidate) => candidate.id === profileId)
   // A job keeps its selection even after that profile is deleted, so it can say so.
@@ -84,7 +73,9 @@ export function InputPanel({
       <section className="card panel-section">
         <div className="section-head">
           <h2>Timber profile</h2>
-          <span className="micro">{profile ? profileDimension(profile) : missing ? 'Not found' : 'None'}</span>
+          <span className="micro">
+            {profile ? profileDimension(profile) : missing ? 'Not found' : 'None'}
+          </span>
         </div>
 
         <select
@@ -103,20 +94,14 @@ export function InputPanel({
         </select>
 
         {profile ? (
-          <>
-            <p className="helper">
-              The job cuts from this profile’s stock.
-              {profile.jobCount > 0 && ` Used by ${profile.jobCount} job${profile.jobCount === 1 ? '' : 's'}.`}
-            </p>
-            <StockSummary stocks={profile.stocks} />
-          </>
+          <StockSummary stocks={profile.stocks} />
         ) : missing ? (
           <p className="helper">
-            The profile this job selected no longer exists, so it has no stock. Choose another.
+            This job’s timber profile was deleted, so it has no stock. Choose another.
           </p>
         ) : (
           <p className="helper">
-            A job cuts from the stock of its timber profile, so it needs one.{' '}
+            This job has no timber profile yet, so no stock to cut from.{' '}
             <Link className="text-link" to="/timber-profiles">
               Manage timber profiles
             </Link>
@@ -126,76 +111,9 @@ export function InputPanel({
 
       <section className="card panel-section">
         <div className="section-head">
-          <h2>Cutting setup</h2>
-          <span className="micro">Applies to every board</span>
-        </div>
-
-        <div className="settings-grid">
-          <label className="stack">
-            <span>
-              Kerf / blade <em>mm</em>
-            </span>
-            <NumField
-              value={job.settings.kerf}
-              onChange={(v) => patchSettings({ kerf: v ?? 0 })}
-              ariaLabel="Kerf or blade thickness in millimetres"
-            />
-          </label>
-          <label className="stack">
-            <span>
-              Min. usable offcut <em>mm</em>
-            </span>
-            <NumField
-              value={job.settings.minRemnant}
-              onChange={(v) => patchSettings({ minRemnant: v ?? 0 })}
-              ariaLabel="Minimum length for an offcut to count as reusable, in millimetres"
-            />
-          </label>
-          <label className="stack">
-            <span>
-              Left trim <em>mm</em>
-            </span>
-            <NumField
-              value={job.settings.leftTrim}
-              onChange={(v) => patchSettings({ leftTrim: v ?? 0 })}
-              ariaLabel="Left end trim in millimetres"
-            />
-          </label>
-          <label className="stack">
-            <span>
-              Right trim <em>mm</em>
-            </span>
-            <NumField
-              value={job.settings.rightTrim}
-              onChange={(v) => patchSettings({ rightTrim: v ?? 0 })}
-              ariaLabel="Right end trim in millimetres"
-            />
-          </label>
-        </div>
-
-        <label className="stack effort">
-          <span>Solve effort</span>
-          <select
-            className="field select"
-            value={job.settings.timeLimitMs}
-            onChange={(e) => patchSettings({ timeLimitMs: Number(e.target.value) })}
-          >
-            {TIME_LIMITS.map((limit) => (
-              <option key={limit.value} value={limit.value}>
-                {limit.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <p className="helper">Kerf is charged between parts.</p>
-      </section>
-
-      <section className="card panel-section">
-        <div className="section-head">
           <h2>Required parts</h2>
           <span className="micro">
-            {job.parts.reduce((n, p) => n + (p.qty > 0 ? p.qty : 0), 0)} pieces
+            {pieceCount} piece{pieceCount === 1 ? '' : 's'}
           </span>
         </div>
 
@@ -271,34 +189,24 @@ export function InputPanel({
         </button>
       </section>
 
-      <button
-        type="button"
-        className={solving ? 'ghost solve-wide' : 'primary solve-wide'}
-        onClick={solving ? onCancel : onOptimise}
-      >
-        {solving ? 'Stop search' : 'Optimise cutting plan'}
-      </button>
-
-      <details className="how card">
-        <summary>How the optimiser works</summary>
-        <div className="how-body">
-          <p>
-            Every run solves <strong>both</strong> objectives with an exact branch-and-bound search over
-            cutting patterns. <strong>Price</strong> minimises the total purchase, then material used.{' '}
-            <strong>Waste</strong> minimises material, then price. The best plan is shown with a proof
-            badge when the search completes.
-          </p>
-          <p>
-            The search runs in <strong>Rust compiled to WebAssembly</strong> and memoises residual
-            cutting states so equivalent board orders are explored only once.
-          </p>
-          <p>
-            Prices are per stock piece, so a single long board is compared fairly against several short
-            ones, including limited quantities. Kerf is counted between parts; the final cut comes out
-            of the offcut.
-          </p>
-        </div>
-      </details>
+      {/* The one primary action. It stays in view while the panel scrolls. */}
+      <div className="panel-foot">
+        <button
+          type="button"
+          className={solving ? 'ghost solve-wide' : 'primary solve-wide'}
+          onClick={solving ? onCancel : onOptimise}
+        >
+          {solving ? (
+            <>
+              <StopIcon /> Stop
+            </>
+          ) : (
+            <>
+              <BoltIcon /> Optimise
+            </>
+          )}
+        </button>
+      </div>
     </aside>
   )
 }

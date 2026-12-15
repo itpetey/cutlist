@@ -69,13 +69,36 @@ const DEFAULT_SETTINGS: JobSettings = {
   timeLimitMs: 10_000,
 }
 
+export function defaultSettings(): JobSettings {
+  return { ...DEFAULT_SETTINGS }
+}
+
 /**
- * A new job: the cutting settings and one empty part row to type into. It has
- * no stock of its own; that comes from the timber profile it selects.
+ * Fills in the defaults for anything missing from a cutting setup. Returns
+ * null when there is none at all, so a caller can tell "not saved" apart from
+ * "saved in part".
+ */
+export function normaliseSettings(input: unknown): JobSettings | null {
+  if (!input || typeof input !== 'object') return null
+  const raw = input as Partial<JobSettings>
+  const fallback = DEFAULT_SETTINGS
+  return {
+    kerf: isFiniteNumber(raw.kerf) ? raw.kerf : fallback.kerf,
+    leftTrim: isFiniteNumber(raw.leftTrim) ? raw.leftTrim : fallback.leftTrim,
+    rightTrim: isFiniteNumber(raw.rightTrim) ? raw.rightTrim : fallback.rightTrim,
+    minRemnant: isFiniteNumber(raw.minRemnant) ? raw.minRemnant : fallback.minRemnant,
+    timeLimitMs: isFiniteNumber(raw.timeLimitMs) ? raw.timeLimitMs : fallback.timeLimitMs,
+  }
+}
+
+/**
+ * A new job: one empty part row to type into, and the default cutting setup,
+ * which a project's jobs share (see `Workspace.settings`). It has no stock of
+ * its own; that comes from the timber profile it selects.
  */
 export function blankJob(): Job {
   return {
-    settings: { ...DEFAULT_SETTINGS },
+    settings: defaultSettings(),
     stocks: [],
     parts: [newPart()],
   }
@@ -107,7 +130,8 @@ export function normaliseStocks(input: unknown): StockRow[] {
 export function normaliseJob(input: unknown): Job | null {
   if (!input || typeof input !== 'object') return null
   const raw = input as Partial<Job>
-  if (!Array.isArray(raw.parts) || !Array.isArray(raw.stocks) || !raw.settings) return null
+  const settings = normaliseSettings(raw.settings)
+  if (!Array.isArray(raw.parts) || !Array.isArray(raw.stocks) || !settings) return null
 
   const parts: PartRow[] = raw.parts
     .filter((p): p is PartRow => !!p && typeof p === 'object')
@@ -118,21 +142,7 @@ export function normaliseJob(input: unknown): Job | null {
       qty: isFiniteNumber(p.qty) ? p.qty : 0,
     }))
 
-  const stocks = normaliseStocks(raw.stocks)
-
-  const settings = raw.settings as Partial<JobSettings>
-  const fallback = DEFAULT_SETTINGS
-  return {
-    parts,
-    stocks,
-    settings: {
-      kerf: isFiniteNumber(settings.kerf) ? settings.kerf : fallback.kerf,
-      leftTrim: isFiniteNumber(settings.leftTrim) ? settings.leftTrim : fallback.leftTrim,
-      rightTrim: isFiniteNumber(settings.rightTrim) ? settings.rightTrim : fallback.rightTrim,
-      minRemnant: isFiniteNumber(settings.minRemnant) ? settings.minRemnant : fallback.minRemnant,
-      timeLimitMs: isFiniteNumber(settings.timeLimitMs) ? settings.timeLimitMs : fallback.timeLimitMs,
-    },
-  }
+  return { parts, stocks: normaliseStocks(raw.stocks), settings }
 }
 
 export function loadJob(): Job {

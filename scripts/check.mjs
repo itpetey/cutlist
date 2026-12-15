@@ -33,19 +33,6 @@ const waitForPlan = () =>
     { timeout: 120_000 },
   )
 
-const waitForBatch = () =>
-  page.waitForFunction(
-    () =>
-      document.querySelectorAll('.job-tab .spinner').length === 0 &&
-      [...document.querySelectorAll('button')].some((button) =>
-        /^Solve all/.test(button.textContent?.trim() ?? ''),
-      ),
-    null,
-    { timeout: 120_000 },
-  )
-
-const solveAll = page.getByRole('button', { name: /^Solve all/ })
-
 // --- handles and helpers, used throughout --------------------------------------
 const tabCount = () => page.locator('.job-tab').count()
 const okDots = () => page.locator('.job-tab .tab-dot.ok').count()
@@ -53,6 +40,17 @@ const projectSwitch = page.getByRole('button', { name: /^Projects:/ })
 const projectRows = () => page.locator('.project-row').count()
 const projectName = () => page.locator('.project-switcher-name').innerText()
 const heroPrice = () => page.locator('.stat.hero .stat-value').innerText()
+const planStatus = () => page.locator('.results-title .badge').textContent()
+
+// The cutting setup belongs to the project: Setup, beside its name in the header, opens it.
+const setupButton = page.getByRole('button', { name: 'Project setup', exact: true })
+const setupDialog = page.getByRole('dialog', { name: 'Project setup' })
+const kerf = setupDialog.getByLabel('Kerf or blade thickness in millimetres')
+const openSetup = async () => {
+  await setupButton.click()
+  await setupDialog.waitFor()
+}
+const closeSetup = () => page.getByRole('button', { name: 'Done' }).click()
 
 const profileRows = () => page.locator('.profile-row').count()
 const profilePicker = page.getByRole('combobox', { name: 'Timber profile', exact: true })
@@ -198,13 +196,23 @@ await page.waitForFunction(
 )
 
 const price = await heroPrice()
-const search = await page.locator('.stat.status .stat-sub').innerText()
-const status = await page.locator('.stat.status .stat-value').innerText()
+// The badge says whether the plan was proved optimal or is only the best found. A plan
+// at all means the WASM solver ran: the app reports an error rather than using another engine.
+const status = ((await planStatus()) ?? '').trim()
+const tradeoff = ((await page.locator('.tradeoff-line').textContent()) ?? '').trim()
 const shoppingTotal = await page.locator('.shop-total strong').innerText()
-console.log(`plan: ${price} · ${status} · ${search}`)
+console.log(`plan: ${price} · ${status}`)
+console.log(`trade-off: ${tradeoff}`)
 console.log(`shopping list total: ${shoppingTotal}`)
-if (!search.includes('WASM')) errors.push('The WASM engine was not reported.')
+if (!/Optimal|Best found/.test(status)) errors.push(`The plan’s status was not shown, saw "${status}".`)
+if (!tradeoff) errors.push('The trade-off between the two plans was not shown.')
 if (price !== shoppingTotal) errors.push('Plan total and shopping-list total differ.')
+if ((await page.getByRole('button', { name: /^Solve all/ }).count()) > 0) {
+  errors.push('Solve all should be gone: jobs are optimised one at a time.')
+}
+if ((await page.getByText('How the optimiser works').count()) > 0) {
+  errors.push('The optimiser explainer should be gone.')
+}
 await page.screenshot({ path: join(out, 'cutlist-light.png'), fullPage: true })
 
 await page.getByRole('tab', { name: 'Least waste' }).click()
@@ -212,13 +220,21 @@ const wastePrice = await heroPrice()
 console.log(`least-waste plan: ${wastePrice}`)
 await page.getByRole('tab', { name: 'Cheapest' }).click()
 
-// Editing an input marks the plan stale, then re-optimising clears it.
-await page.getByLabel('Kerf or blade thickness in millimetres').fill('4')
+// The setup applies at once: changing the kerf marks the plan stale, then re-optimising
+// clears it.
+await openSetup()
+if ((await kerf.inputValue()) !== '3') {
+  errors.push(`A new project should start with a 3 mm kerf, saw ${await kerf.inputValue()}.`)
+}
+await kerf.fill('4')
+await closeSetup()
 await page.locator('.banner.warn').waitFor({ timeout: 5_000 })
 await page.getByRole('button', { name: 'Re-optimise' }).click()
 await waitForPlan()
 if (await page.locator('.banner.warn').count()) errors.push('Stale banner survived re-optimise.')
-await page.getByLabel('Kerf or blade thickness in millimetres').fill('3')
+await openSetup()
+await kerf.fill('3')
+await closeSetup()
 await page.getByRole('button', { name: 'Optimise', exact: true }).click()
 await waitForPlan()
 
@@ -235,24 +251,28 @@ await page.emulateMedia({ media: 'screen' })
 await page.getByRole('button', { name: 'Duplicate' }).click()
 if ((await tabCount()) !== 2) errors.push('Duplicate did not create a second tab.')
 if ((await okDots()) !== 2) errors.push('Duplicated job did not inherit its solved result.')
-
-// Make the copy stale, then duplicate the stale copy as well.
-await page.getByLabel('Kerf or blade thickness in millimetres').fill('4')
-if ((await page.locator('.job-tab .tab-dot.stale').count()) !== 1) {
-  errors.push('Editing a duplicated job did not mark it stale.')
-}
 await page.getByRole('button', { name: 'Duplicate' }).click()
 if ((await tabCount()) !== 3) errors.push('Second duplicate did not create a third tab.')
-console.log(`tabs before Solve all: ${await tabCount()}, stale: ${await page.locator('.job-tab .tab-dot.stale').count()}`)
 
-await solveAll.click()
-await waitForBatch()
-const dots = await okDots()
-console.log(`tabs after Solve all: ${await tabCount()}, up-to-date: ${dots}`)
-if (dots !== 3) errors.push(`Expected 3 solved tabs after Solve all, saw ${dots}.`)
-if ((await heroPrice()) !== '$75.50') {
-  errors.push('Solve-all did not produce the expected active plan.')
+// The setup belongs to the project, not to one job: changing it marks every job out of
+// date, and every job shows the change.
+await openSetup()
+await kerf.fill('4')
+await closeSetup()
+const staleTabs = await page.locator('.job-tab .tab-dot.stale').count()
+console.log(`tabs after a setup change: ${await tabCount()}, out of date: ${staleTabs}`)
+if (staleTabs !== 3) {
+  errors.push(`Changing the project’s setup should mark all 3 jobs out of date, saw ${staleTabs}.`)
 }
+await page.locator('.job-tab .tab-main').nth(1).click()
+await openSetup()
+if ((await kerf.inputValue()) !== '4') {
+  errors.push('Another job did not show the project’s changed setup.')
+}
+// The plans were cut with a 3 mm kerf. Putting that back makes them current again.
+await kerf.fill('3')
+await closeSetup()
+if ((await okDots()) !== 3) errors.push('Restoring the setup did not make the plans current again.')
 
 await page.locator('.job-tab .tab-main').first().click()
 if ((await heroPrice()) !== '$75.50') {
@@ -508,6 +528,14 @@ const scrollY = await page.evaluate(() => Math.round(window.scrollY))
 if (scrollY < 200) errors.push('Mobile view did not scroll to the results.')
 console.log(`mobile scroll after solve: ${scrollY}px, tabs: ${await tabCount()}`)
 await page.screenshot({ path: join(out, 'cutlist-mobile.png'), fullPage: false })
+
+// The setup is reached from an icon alone on a phone, and still shows the project's values.
+await openSetup()
+if ((await kerf.inputValue()) !== '3') {
+  errors.push(`The mobile setup did not show the project’s kerf, saw ${await kerf.inputValue()}.`)
+}
+await closeSetup()
+await setupDialog.waitFor({ state: 'detached' })
 
 await projectSwitch.click()
 await page.getByRole('dialog', { name: 'Projects' }).waitFor()

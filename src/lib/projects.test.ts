@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { blankJob, jobKey } from './job'
+import { blankJob, defaultSettings, jobKey } from './job'
 import {
   blankWorkspace,
   cloneWorkspaceForProject,
@@ -68,8 +68,8 @@ function solvedTab(): JobTab {
 }
 
 describe('project library', () => {
-  it('saves and restores projects and their solved plans', () => {
-    const workspace: Workspace = { tabs: [solvedTab()], activeTabId: '' }
+  it('saves and restores projects, their setup and their solved plans', () => {
+    const workspace: Workspace = { tabs: [solvedTab()], activeTabId: '', settings: defaultSettings() }
     workspace.activeTabId = workspace.tabs[0].id
     const project = createProject('Site A', workspace)
     expect(saveProjects({ activeProjectId: project.id, projects: [project] })).toBe('full')
@@ -78,6 +78,7 @@ describe('project library', () => {
     expect(loaded.projects).toHaveLength(1)
     expect(loaded.projects[0].name).toBe('Site A')
     expect(loaded.activeProjectId).toBe(project.id)
+    expect(loaded.projects[0].workspace.settings).toEqual(defaultSettings())
     expect(loaded.projects[0].workspace.tabs[0].price?.mode).toBe('price')
     expect(loaded.projects[0].workspace.tabs[0].solvedKey).toBe(
       jobKey(loaded.projects[0].workspace.tabs[0].job),
@@ -99,7 +100,9 @@ describe('project library', () => {
     // has no stock of its own; that comes with the timber profile it selects.
     expect(tab.job.stocks).toEqual([])
     expect(tab.job.parts.map((part) => [part.label, part.length, part.qty])).toEqual([['', 0, 1]])
-    expect(tab.job.settings.kerf).toBe(3)
+    // The project's setup is the default one, and its job cuts with it.
+    expect(project.workspace.settings.kerf).toBe(3)
+    expect(tab.job.settings).toEqual(project.workspace.settings)
   })
 
   it('seeds the first project from the legacy single job when there is one', () => {
@@ -118,9 +121,11 @@ describe('project library', () => {
     const [tab] = loaded.projects[0].workspace.tabs
     expect(tab.name).toBe('Job 1')
     expect(tab.job.parts.map((part) => [part.label, part.length, part.qty])).toEqual([['Rail', 900, 2]])
-    // The parts and settings are carried over. Stock now belongs to timber
-    // profiles, so the rows of the old job are not.
+    // The parts and settings are carried over: the old job's setup becomes the
+    // project's. Stock now belongs to timber profiles, so the rows of the old
+    // job are not.
     expect(tab.job.stocks).toEqual([])
+    expect(loaded.projects[0].workspace.settings.kerf).toBe(4)
     expect(tab.job.settings.kerf).toBe(4)
   })
 
@@ -128,6 +133,7 @@ describe('project library', () => {
     const workspace: Workspace = {
       tabs: [createTab(blankJob(), 'Joists', 'profile_a'), createTab(blankJob(), 'Loose')],
       activeTabId: '',
+      settings: defaultSettings(),
     }
     workspace.activeTabId = workspace.tabs[0].id
     const project = createProject('Site A', workspace)
@@ -156,6 +162,8 @@ describe('project library', () => {
     expect(copy.tabs[0].id).not.toBe(sourceTab.id)
     expect(copy.activeTabId).toBe(copy.tabs[0].id)
     expect(copy.tabs[0].job).toEqual(sourceTab.job)
+    // The copy cuts as the original does, whatever is changed in either afterwards.
+    expect(copy.settings).toEqual(original.settings)
   })
 
   it('generates unique project names', () => {

@@ -45,13 +45,14 @@ export function createProject(name: string, workspace: Workspace): Project {
 
 export function blankWorkspace(): Workspace {
   const tab = createTab(blankJob(), 'Job 1')
-  return { tabs: [tab], activeTabId: tab.id }
+  return { tabs: [tab], activeTabId: tab.id, settings: tab.job.settings }
 }
 
 /**
  * Deep copy for a new project. Tab ids are regenerated so transient UI state
  * (errors, solving flags) cannot leak between projects; job and result ids stay
- * intact so solved plans still resolve their parts and stock.
+ * intact so solved plans still resolve their parts and stock. The setup comes
+ * along, so the copy starts out cutting exactly as the original did.
  */
 export function cloneWorkspaceForProject(workspace: Workspace): Workspace {
   const copy = JSON.parse(JSON.stringify(workspace)) as Workspace

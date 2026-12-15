@@ -1,41 +1,37 @@
 import { useEffect, useRef, useState } from 'react'
+import type { JobSettings } from '../lib/job'
 import type { TimberProfile } from '../lib/timberProfiles'
 import { hasResults, isTabSolved, type JobTab } from '../lib/workspace'
-import { BoltIcon, CopyIcon, PencilIcon, PlusIcon, StopIcon } from './icons'
+import { CopyIcon, PencilIcon, PlusIcon } from './icons'
 
 interface WorkspaceTabsProps {
   tabs: JobTab[]
   /** Profile id → profile. A tab is only current while its profile's stock is what it was solved with. */
   profileById: Record<string, TimberProfile>
+  /** The project's setup, which each tab is likewise judged current against. */
+  settings: JobSettings
   activeId: string
   solvingIds: Set<string>
   errors: Record<string, string>
-  runnableCount: number
-  anySolving: boolean
   onSelect: (id: string) => void
   onAdd: () => void
   onClose: (id: string) => void
   onRename: (id: string, name: string) => void
   onDuplicate: () => void
-  onSolveAll: () => void
-  onStop: () => void
 }
 
 export function WorkspaceTabs({
   tabs,
   profileById,
+  settings,
   activeId,
   solvingIds,
   errors,
-  runnableCount,
-  anySolving,
   onSelect,
   onAdd,
   onClose,
   onRename,
   onDuplicate,
-  onSolveAll,
-  onStop,
 }: WorkspaceTabsProps) {
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
@@ -78,7 +74,7 @@ export function WorkspaceTabs({
             const error = errors[tab.id]
             const profile = tab.profileId ? profileById[tab.profileId] : undefined
             const solved = hasResults(tab)
-            const stale = solved && !isTabSolved(tab, profile)
+            const stale = solved && !isTabSolved(tab, profile, settings)
             const status = solving
               ? 'solving'
               : error
@@ -207,29 +203,6 @@ export function WorkspaceTabs({
           title="Duplicate the active job in a new tab"
         >
           <CopyIcon /> Duplicate
-        </button>
-        <button
-          type="button"
-          className="ghost small"
-          onClick={anySolving ? onStop : onSolveAll}
-          disabled={!anySolving && runnableCount === 0}
-          title={
-            anySolving
-              ? 'Stop all running solves'
-              : runnableCount === 0
-                ? 'All jobs are up to date'
-                : `Solve ${runnableCount} job${runnableCount === 1 ? '' : 's'} in parallel`
-          }
-        >
-          {anySolving ? (
-            <>
-              <StopIcon /> Stop all
-            </>
-          ) : (
-            <>
-              <BoltIcon /> Solve all{runnableCount > 0 ? ` (${runnableCount})` : ''}
-            </>
-          )}
         </button>
       </div>
     </div>

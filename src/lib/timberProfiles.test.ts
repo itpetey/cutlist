@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createProject } from './projects'
-import { blankJob, newStock, type StockRow } from './job'
+import { blankJob, defaultSettings, newStock, type StockRow } from './job'
 import {
   LEGACY_STOCK_PROFILES_KEY,
   MAX_PROFILE_NAME,
@@ -254,8 +254,12 @@ describe('jobs using each profile', () => {
     const beams = createTab(blankJob(), 'Beams', 'profile_a')
     const unlabelled = createTab(blankJob(), 'Job 3')
     const deck = createTab(blankJob(), 'Deck', 'profile_b')
-    const here = createProject('House', { tabs: [joists, beams, unlabelled], activeTabId: joists.id })
-    const there = createProject('Shed', { tabs: [deck], activeTabId: deck.id })
+    const here = createProject('House', {
+      tabs: [joists, beams, unlabelled],
+      activeTabId: joists.id,
+      settings: defaultSettings(),
+    })
+    const there = createProject('Shed', { tabs: [deck], activeTabId: deck.id, settings: defaultSettings() })
     const library = { activeProjectId: here.id, projects: [here, there] }
 
     expect([...profileJobCounts(library)]).toEqual([
@@ -268,7 +272,7 @@ describe('jobs using each profile', () => {
     const used = createTimberProfile(fields)
     const unused = createTimberProfile({ ...fields, name: 'Decking' })
     const tab = createTab(blankJob(), 'Joists', used.id)
-    const project = createProject('House', { tabs: [tab], activeTabId: tab.id })
+    const project = createProject('House', { tabs: [tab], activeTabId: tab.id, settings: defaultSettings() })
     const library = { activeProjectId: project.id, projects: [project] }
 
     const summaries = timberProfileSummaries([used, unused], library)

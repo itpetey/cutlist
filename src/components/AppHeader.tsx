@@ -20,10 +20,7 @@ export function AppHeader({ children, actions }: AppHeaderProps) {
         <div className="brand-group">
           <Link to="/" className="brand" aria-label="Cutlist home">
             <Logo />
-            <div className="brand-text">
-              <span className="brand-name">Cutlist</span>
-              <span className="brand-tag">Price-aware 1D cutting optimiser</span>
-            </div>
+            <span className="brand-name">Cutlist</span>
           </Link>
 
           <nav className="main-nav" aria-label="Main">
